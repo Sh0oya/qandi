@@ -102,7 +102,7 @@
 
 /* ================================ la carte =============================== */
 
-.carte { cursor: grab; }
+.carte { cursor: grab; touch-action: pan-y; }
 .carte:active { cursor: grabbing; }
 .carte__titre { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
 .carte__entreprise { font-size: 15.5px; font-weight: 500; line-height: 1.35; }
@@ -123,17 +123,53 @@
 
 .btn--icone { flex: 0 0 44px !important; width: 44px; padding: 0; border: 1.5px solid var(--terre); }
 
-/* Le menu couvre son bouton, mais celui-ci reste VISIBLE : l'ancienne version
-   posait un select entierement transparent sur un chevron, ce qui peignait
-   l'anneau de focus sur un element invisible. */
-.deplacer { position: relative; display: inline-flex; flex: 0 0 44px; }
-.deplacer__icone {
+/* Un select natif se dessine par le systeme : bleu Windows, coins carres, aucun
+   rapport avec le reste. Ici c'est un vrai menu, dans le systeme de design, et
+   il reste ouvrable au clavier — ce que le select transparent ne permettait pas
+   vraiment puisque l'anneau de focus se peignait sur un element invisible. */
+.menu { position: relative; display: inline-flex; flex: 0 0 44px; }
+.menu__bouton {
   display: flex; align-items: center; justify-content: center;
-  width: 44px; height: 44px; border: 1.5px solid var(--bord);
-  border-radius: var(--r-controle); pointer-events: none;
+  width: 44px; height: 44px; padding: 0; cursor: pointer;
+  background: transparent; color: var(--encre);
+  border: 1.5px solid var(--bord); border-radius: var(--r-controle);
+  transition: background var(--calme), border-color var(--calme);
 }
-.deplacer select { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
-.deplacer:focus-within .deplacer__icone { outline: 2.5px solid var(--encre); outline-offset: 3px; }
+.menu__bouton:hover { background: var(--creux); }
+.menu__bouton[aria-expanded="true"] { background: var(--avocat-pale); border-color: var(--avocat); }
+
+/* Le panneau est sorti de la carte et positionne en fixe : une colonne qui
+   rogne (overflow) et qui defile ne peut pas laisser sortir un popup.
+
+   Il porte un bord, ce que le systeme evite partout ailleurs. La regle est
+   « pas de trait quand une difference de ton suffit » — et ici elle ne suffit
+   pas : le menu flotte au-dessus d'une carte de la MEME couleur. Sans arete ni
+   ombre franche, on ne voit pas ou l'un s'arrete et l'autre commence. */
+.menu__panneau {
+  position: fixed; z-index: 100;
+  min-width: 214px; padding: 8px;
+  background: var(--carte); border: 1px solid var(--filet);
+  border-radius: var(--r-panneau);
+  box-shadow: 0 3px 8px rgba(47,50,42,.10), 0 20px 48px rgba(47,50,42,.20);
+  transform-origin: bottom right;
+}
+.menu__panneau[data-vers="bas"] { transform-origin: top right; }
+
+.menu__item {
+  display: flex; align-items: center; gap: 11px;
+  width: 100%; min-height: 44px; padding: 0 14px; cursor: pointer;
+  background: transparent; border: 0; border-radius: var(--r-controle);
+  font: 400 14.5px var(--sans); color: var(--encre); text-align: left;
+  transition: background var(--calme);
+}
+.menu__item:hover, .menu__item:focus-visible { background: var(--creux); }
+.menu__item .pastille-etape { width: 16px; height: 16px; border-width: 2px; flex-shrink: 0; }
+.menu__item--ici { color: var(--encre-2); }
+.menu__ici { margin-left: auto; font-size: 12.5px; color: var(--encre-2); }
+.menu__item--terre { color: var(--terre-fonce); }
+.menu__item--terre:hover { background: var(--terre-pale); }
+.menu__filet { display: block; height: 1px; margin: 6px 12px; background: var(--filet); }
+.pastille-etape--refus { background: transparent; border-color: var(--terre); }
 
 .vide {
   display: flex; flex-direction: column; align-items: center; justify-content: center;
@@ -147,7 +183,7 @@
 
 /* ============================== les retours ============================== */
 
-.retours { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); z-index: 80;
+.retours { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); z-index: 100;
            display: flex; flex-direction: column; gap: 10px; align-items: center; }
 .retour {
   display: flex; align-items: center; gap: 16px;

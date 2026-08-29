@@ -102,12 +102,18 @@ body {
   text-rendering: optimizeLegibility;
 }
 
-body::after {
-  content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 90;
-  opacity: .38; mix-blend-mode: multiply;
-  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='g'><feTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='4' stitchTiles='stitch'/></filter><rect width='180' height='180' filter='url(%23g)' opacity='0.32'/></svg>");
+/* Le grain est le papier : sa place est SOUS l'interface, pas par-dessus.
+   Une surcouche plein ecran en mix-blend-mode prenait les surfaces flottantes
+   dans sa couche de fusion — un menu se mettait a laisser voir la page a
+   travers. Ici c'est une texture de fond, sans fusion et sans z-index. */
+body {
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='200' height='200'><filter id='g'><feTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='4' stitchTiles='stitch'/></filter><rect width='200' height='200' filter='url(%23g)' opacity='0.055'/></svg>");
 }
-[data-theme="sombre"] body::after { mix-blend-mode: screen; opacity: .22; }
+/* Les cartes portent la meme texture, plus faible : du papier pose sur du
+   papier, pas une surface lisse. */
+.carte, .panneau, .menu__panneau {
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='200' height='200'><filter id='g'><feTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='4' stitchTiles='stitch'/></filter><rect width='200' height='200' filter='url(%23g)' opacity='0.032'/></svg>");
+}
 
 [hidden] { display: none !important; }
 

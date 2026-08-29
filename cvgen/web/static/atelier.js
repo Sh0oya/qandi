@@ -148,19 +148,102 @@
     carte.classList.add("carte--posee");
   }
 
-  /* --------------------------------------------------------- le menu, garanti */
+  /* --------------------------------------------------------- le menu, garanti
 
-  $$(".deplacer select").forEach(function (sel) {
-    sel.addEventListener("change", function () {
-      var carte = sel.closest(".carte");
-      var origine = carte.closest(".colonne");
-      var cible = $('.colonne[data-etape="' + sel.value + '"]');
-      if (cible && cible !== origine) {
-        $(".colonne__corps", cible).insertBefore(carte, $(".colonne__corps", cible).firstChild);
-        poser(carte);
-      }
-      deplacer(sel.dataset.cle, sel.value, carte, origine);
+     Le deplacement n'est jamais reserve au glisser : ce menu fait le meme
+     trajet, avec le meme ressort, a la souris comme au clavier comme au doigt. */
+
+  var menuOuvert = null;
+
+  function fermerMenu() {
+    if (!menuOuvert) return;
+    var m = menuOuvert;
+    menuOuvert = null;
+    m.panneau.hidden = true;
+    m.panneau.style.left = m.panneau.style.top = "";
+    m.menu.appendChild(m.panneau);      // il retourne dans sa carte
+    m.bouton.setAttribute("aria-expanded", "false");
+  }
+
+  function ouvrirMenu(menu) {
+    fermerMenu();
+    var bouton = $(".menu__bouton", menu);
+    var panneau = $(".menu__panneau", menu);
+
+    // On le sort de la carte avant de le mesurer, sinon la colonne le rogne.
+    document.body.appendChild(panneau);
+    panneau.hidden = false;
+
+    var r = bouton.getBoundingClientRect();
+    var h = panneau.offsetHeight, l = panneau.offsetWidth;
+    var vers = (r.top - h - 8 < 8) ? "bas" : "haut";
+    panneau.dataset.vers = vers;
+    panneau.style.left = Math.max(12, Math.min(r.right - l, window.innerWidth - l - 12)) + "px";
+    panneau.style.top = (vers === "bas" ? r.bottom + 8 : r.top - h - 8) + "px";
+
+    bouton.setAttribute("aria-expanded", "true");
+    menuOuvert = { menu: menu, bouton: bouton, panneau: panneau };
+
+    if (!SOBRE) {
+      panneau.animate(
+        [{ opacity: 0, transform: "translateY(" + (panneau.dataset.vers === "bas" ? "-8px" : "8px") + ") scale(.96)" },
+         { opacity: 1, transform: "translateY(0) scale(1)" }],
+        { duration: 220, easing: "cubic-bezier(.2,1.32,.3,1)" }
+      );
+    }
+    var premier = $(".menu__item", panneau);
+    if (premier) premier.focus();
+  }
+
+  $$(".menu").forEach(function (menu) {
+    var bouton = $(".menu__bouton", menu);
+    var panneau = $(".menu__panneau", menu);
+
+    bouton.addEventListener("click", function (ev) {
+      ev.stopPropagation();
+      if (menuOuvert && menuOuvert.menu === menu) fermerMenu();
+      else ouvrirMenu(menu);
     });
+
+    panneau.addEventListener("click", function (ev) { ev.stopPropagation(); });
+
+    $$(".menu__item", panneau).forEach(function (item) {
+      item.addEventListener("click", function () {
+        var carte = item.closest(".carte");
+        var origine = carte.closest(".colonne");
+        var etape = item.dataset.etape;
+        fermerMenu();
+        bouton.focus();
+        if (origine.dataset.etape === etape) return;
+
+        var cible = $('.colonne[data-etape="' + etape + '"]');
+        if (cible) {
+          $(".colonne__corps", cible).insertBefore(carte, $(".colonne__corps", cible).firstChild);
+          poser(carte);
+        } else {
+          // « Refusee » n'a pas de colonne : la carte quitte le tableau.
+          carte.remove();
+        }
+        rafraichirComptes();
+        deplacer(item.dataset.cle, etape, cible ? carte : null, origine);
+      });
+    });
+
+    panneau.addEventListener("keydown", function (ev) {
+      var items = $$(".menu__item", panneau);
+      var i = items.indexOf(document.activeElement);
+      if (ev.key === "ArrowDown") { ev.preventDefault(); items[(i + 1) % items.length].focus(); }
+      if (ev.key === "ArrowUp") { ev.preventDefault(); items[(i - 1 + items.length) % items.length].focus(); }
+      if (ev.key === "Escape") { ev.preventDefault(); fermerMenu(); bouton.focus(); }
+      if (ev.key === "Tab") fermerMenu();
+    });
+  });
+
+  document.addEventListener("click", fermerMenu);
+  window.addEventListener("resize", fermerMenu);
+  document.addEventListener("scroll", fermerMenu, true);
+  document.addEventListener("keydown", function (ev) {
+    if (ev.key === "Escape" && menuOuvert) { menuOuvert.bouton.focus(); fermerMenu(); }
   });
 
   /* ---------------------------------------------------------------- ecarter */
@@ -254,7 +337,7 @@
   $$(".carte").forEach(function (carte) {
     carte.addEventListener("pointerdown", function (ev) {
       if (ev.button !== 0) return;
-      if (ev.target.closest("button, a, select, label")) return;   // les actions restent cliquables
+      if (ev.target.closest("button, a, select, label, .menu")) return;   // les actions restent cliquables
       var depart = { x: ev.clientX, y: ev.clientY };
       var id = ev.pointerId;
 

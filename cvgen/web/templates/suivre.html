@@ -41,7 +41,7 @@
 
       <div class="colonne__corps">
         {% for c in cartes %}
-          <article class="carte" draggable="true" data-cle="{{ c.key }}"
+          <article class="carte" data-cle="{{ c.key }}"
                    data-cherche="{{ (c.company ~ ' ' ~ c.job_title ~ ' ' ~ (c.location or '')) | lower }}">
             <div class="carte__titre">
               <div>
@@ -93,20 +93,31 @@
 
               {# Le deplacement n'est jamais reserve au glisser : au clavier et au
                  doigt, ce menu fait le meme trajet, avec le meme ressort. #}
-              <label class="deplacer">
-                <span class="deplacer__icone" aria-hidden="true">
+              <div class="menu">
+                <button type="button" class="menu__bouton" aria-haspopup="menu" aria-expanded="false"
+                        aria-label="Déplacer {{ c.company }}, actuellement {{ libelle[etape] }}">
                   <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor"
-                       stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                       stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <path d="M10 4v12"></path><path d="M6 12l4 4 4-4"></path>
                   </svg>
-                </span>
-                <select data-cle="{{ c.key }}" aria-label="Déplacer {{ c.company }} vers une autre étape">
+                </button>
+                <div class="menu__panneau" role="menu" hidden>
                   {% for e in etapes %}
-                    <option value="{{ e }}" {% if e == etape %}selected{% endif %}>{{ libelle[e] }}</option>
+                    <button type="button" role="menuitem" class="menu__item{% if e == etape %} menu__item--ici{% endif %}"
+                            data-cle="{{ c.key }}" data-etape="{{ e }}">
+                      <span class="pastille-etape pastille-etape--{{ teinte[e] }}" aria-hidden="true"></span>
+                      {{ libelle[e] }}
+                      {% if e == etape %}<span class="menu__ici" aria-hidden="true">ici</span>{% endif %}
+                    </button>
                   {% endfor %}
-                  <option value="refusee">Refusée</option>
-                </select>
-              </label>
+                  <span class="menu__filet" role="separator"></span>
+                  <button type="button" role="menuitem" class="menu__item menu__item--terre"
+                          data-cle="{{ c.key }}" data-etape="refusee">
+                    <span class="pastille-etape pastille-etape--refus" aria-hidden="true"></span>
+                    Refusée
+                  </button>
+                </div>
+              </div>
 
               <button class="btn btn--icone btn--terre" data-ecarter="{{ c.key }}"
                       data-nom="{{ c.company }}" aria-label="Écarter {{ c.company }}">
