@@ -1,0 +1,249 @@
+{% extends "base.html" %}
+{% block titre %}Réglages — Qandi{% endblock %}
+
+{% block contenu %}
+{#
+  Cet écran est en LECTURE. Il dit ce que l'application a trouvé au démarrage et
+  ce qu'elle refuse de faire ; il ne modifie rien. Tout ce qui se règle se règle
+  dans le fichier .env, à la racine du dépôt.
+
+  Les règles ci-dessous sont propres à cette page et n'existent nulle part
+  ailleurs : elles rejoindront mise-en-page.css le jour où un deuxième écran en
+  aura besoin. Aucune couleur en dur — uniquement les jetons de L'atelier, pour
+  que le thème sombre suive sans qu'on y touche.
+#}
+<style>
+  .reglages { max-width: 860px; margin: 46px auto 80px; padding: 0 36px;
+              display: flex; flex-direction: column; gap: 20px; }
+  .reglages__entete { margin-bottom: 6px; }
+  .reglages h1 { font-size: var(--t-3xl); line-height: 1.16; }
+  .reglages__mot { margin: 10px 0 0; font-size: 16px; line-height: 1.7; color: var(--encre-2); }
+  .panneau__corps { padding: 22px 28px 26px; }
+
+  /* Le texte pour la synthèse vocale seule : la pastille dit l'état à l'œil,
+     ce mot le dit à l'oreille. Aucune information n'est portée par la couleur
+     toute seule. */
+  .hors-vue { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+              overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; }
+
+  /* --- l'état de la configuration --- */
+  .etat { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 17px; }
+  .etat__ligne { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto;
+                 column-gap: 14px; row-gap: 3px; align-items: start; }
+  .etat__point { grid-column: 1; box-sizing: border-box; width: 11px; height: 11px;
+                 margin-top: 7px; border-radius: var(--r-bol); }
+  .etat__point--ok    { background: var(--avocat); }
+  /* Pleine ou creuse : la forme change en même temps que la teinte, pour que la
+     ligne se lise aussi quand les deux couleurs se ressemblent. */
+  .etat__point--rate  { background: transparent; border: 2.5px solid var(--terre); }
+  .etat__libelle { grid-column: 2; font-size: var(--t-base); }
+  .etat__valeur  { grid-column: 3; font-size: 14px; text-align: right; overflow-wrap: anywhere; }
+  .etat__detail  { grid-column: 2 / -1; margin: 0; font-size: 13.5px; line-height: 1.55; color: var(--encre-2); }
+  .etat__pied    { margin: 22px 0 0; font-size: 14px; line-height: 1.65; color: var(--encre-2); }
+
+  /* --- le seuil de relance --- */
+  .seuil { display: flex; align-items: baseline; gap: 12px; margin: 0; }
+  .seuil__n { font-family: var(--serif); font-size: var(--t-3xl); line-height: 1;
+              font-variant-numeric: tabular-nums; }
+  .seuil__u { font-size: var(--t-md); color: var(--encre-2); }
+  .panneau__mot { margin: 16px 0 0; font-size: 14.5px; line-height: 1.65; }
+  .panneau__mot + .panneau__mot { margin-top: 9px; color: var(--encre-2); }
+
+  /* --- les paires libellé / valeur de l'extension --- */
+  .paires { margin: 0; display: flex; flex-direction: column; gap: 18px; }
+  .paires__ligne { display: grid; grid-template-columns: 124px minmax(0, 1fr); gap: 6px 16px; align-items: start; }
+  .paires dt { font-size: 14.5px; color: var(--encre-2); padding-top: 6px; }
+  .paires dd { margin: 0; min-width: 0; }
+  .paires__detail { margin: 10px 0 0; font-size: 13.5px; line-height: 1.55; color: var(--encre-2); }
+  .valeur { display: inline-flex; align-items: center; min-height: 32px; padding: 4px 13px;
+            background: var(--creux); border-radius: var(--r-controle);
+            font-size: 13.5px; overflow-wrap: anywhere; }
+
+  .jeton { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+
+  /* La garde appartient à la famille terre : c'est une limite, pas une alerte
+     décorative. */
+  .garde { display: flex; gap: 13px; margin-top: 16px; padding: 15px 17px;
+           background: var(--terre-pale); border-radius: var(--r-carte); }
+  .garde svg { flex-shrink: 0; margin-top: 2px; color: var(--terre-fonce); }
+  .garde p { margin: 0; font-size: 14px; line-height: 1.6; }
+  .garde p + p { margin-top: 7px; color: var(--encre-2); }
+
+  /* --- les sources --- */
+  .sources { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 20px; }
+  .source { display: flex; gap: 14px; align-items: flex-start; }
+  .source__nom { font-size: var(--t-base); font-weight: 500; }
+  .source p { margin: 3px 0 0; font-size: 14px; line-height: 1.6; color: var(--encre-2); }
+
+  @media (max-width: 720px) {
+    .reglages { margin-top: 30px; padding: 0 18px; }
+    .reglages h1 { font-size: var(--t-2xl); }
+    .panneau__corps { padding: 20px 20px 24px; }
+    .etat__ligne { grid-template-columns: 12px minmax(0, 1fr); }
+    .etat__valeur { grid-column: 2; text-align: left; }
+    .paires__ligne { grid-template-columns: minmax(0, 1fr); }
+    .paires dt { padding-top: 0; }
+  }
+</style>
+
+<div class="reglages">
+
+  <div class="reglages__entete">
+    <h1>Réglages</h1>
+    <p class="reglages__mot">Ce que l’application a trouvé au démarrage, et ce qu’elle ne fera pas.
+       Cet écran lit&nbsp;; il ne modifie rien.</p>
+  </div>
+
+  <!-- 1. Configuration ---------------------------------------------------- -->
+  <section class="panneau" aria-labelledby="t-config">
+    <div class="bandeau">
+      <h2 id="t-config">Configuration</h2>
+      <p>Relevé au démarrage.</p>
+    </div>
+    <div class="panneau__corps">
+      {% if sante %}
+        <ul class="etat">
+          {% for s in sante %}
+            <li class="etat__ligne">
+              <span class="etat__point etat__point--{{ 'ok' if s.ok else 'rate' }}" aria-hidden="true"></span>
+              <span class="hors-vue">{{ 'en place' if s.ok else 'à régler' }}</span>
+              <span class="etat__libelle">{{ s.libelle }}</span>
+              <span class="mono etat__valeur">{{ s.valeur }}</span>
+              {% if s.detail %}<p class="etat__detail">{{ s.detail }}</p>{% endif %}
+            </li>
+          {% endfor %}
+        </ul>
+        <p class="etat__pied">Tout se règle dans le fichier <span class="mono">.env</span>, à la racine du dépôt.
+           Une valeur changée est relue au prochain démarrage.</p>
+      {% else %}
+        <div class="vide">
+          <span class="vide__bol" aria-hidden="true"></span>
+          <p class="vide__titre">Aucun contrôle.</p>
+          <p class="vide__mot">Rien n’a été relevé au démarrage. Ouvre le fichier
+             <span class="mono">.env</span> à la racine&nbsp;: c’est lui qui décide de tout.</p>
+        </div>
+      {% endif %}
+    </div>
+  </section>
+
+  <!-- 2. Relances ---------------------------------------------------------- -->
+  <section class="panneau panneau--b" aria-labelledby="t-relances">
+    <div class="bandeau bandeau--moutarde">
+      <h2 id="t-relances">Relances</h2>
+      <p>Ce qui attend une réponse.</p>
+    </div>
+    <div class="panneau__corps">
+      {# La phrase qui suit parle du seuil : sans seuil affiché, elle ne
+         renverrait à rien. Les deux tiennent ou tombent ensemble. #}
+      {% if jours_relance %}
+        <p class="seuil">
+          <span class="seuil__n">{{ jours_relance }}</span>
+          <span class="seuil__u">jour{{ 's' if jours_relance > 1 }} sans réponse</span>
+        </p>
+        <p class="panneau__mot">Au-delà de ce délai, une candidature postulée rejoint la ligne
+           «&nbsp;Candidatures sans réponse&nbsp;» de l’Accueil. C’est le seul endroit où ce seuil agit.</p>
+      {% endif %}
+      <p class="panneau__mot">Le seuil se lit ici et se change dans le <span class="mono">.env</span>&nbsp;:
+         cet écran n’a pas de formulaire, pour qu’il n’existe qu’un seul endroit où la valeur vive.</p>
+    </div>
+  </section>
+
+  <!-- 3. Extension Chrome -------------------------------------------------- -->
+  <section class="panneau" aria-labelledby="t-extension">
+    <div class="bandeau">
+      <h2 id="t-extension">Extension Chrome</h2>
+      <p>À charger en mode développeur, depuis le dossier ci-dessous.</p>
+    </div>
+    <div class="panneau__corps">
+      <dl class="paires">
+
+        {% if extension.dossier %}
+          <div class="paires__ligne">
+            <dt>Dossier</dt>
+            <dd><span class="valeur mono">{{ extension.dossier }}</span></dd>
+          </div>
+        {% endif %}
+
+        {% if extension.raccourci %}
+          <div class="paires__ligne">
+            <dt>Raccourci</dt>
+            <dd><span class="valeur mono">{{ extension.raccourci }}</span></dd>
+          </div>
+        {% endif %}
+
+        {% if jeton_masque %}
+          <div class="paires__ligne">
+            <dt>Jeton</dt>
+            <dd>
+              <div class="jeton">
+                <span class="valeur mono" aria-label="Jeton, masqué">{{ jeton_masque }}</span>
+                {#
+                  Les deux boutons restent visibles et restent inertes : cette page
+                  ne reçoit que la forme masquée du jeton. C'est délibéré, et
+                  l'avertissement juste dessous dit pourquoi.
+                #}
+                <button type="button" class="btn btn--contour" disabled aria-describedby="jeton-note">Afficher</button>
+                <button type="button" class="btn btn--contour" disabled aria-describedby="jeton-note">Copier</button>
+              </div>
+              <p class="paires__detail" id="jeton-note">Cette page ne reçoit que la forme masquée&nbsp;:
+                 elle ne peut ni afficher ni copier le jeton en clair.</p>
+
+              <div class="garde">
+                <svg width="19" height="19" viewBox="0 0 20 20" fill="none" stroke="currentColor"
+                     stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M2.4 10S5.4 4.6 10 4.6 17.6 10 17.6 10 14.6 15.4 10 15.4 2.4 10 2.4 10Z"></path>
+                  <circle cx="10" cy="10" r="2.4"></circle>
+                </svg>
+                <div>
+                  <p>Ce jeton donne un accès en lecture à <strong>tous les CV générés</strong>&nbsp;:
+                     qui l’a, les a.</p>
+                  <p>Et cet onglet finit ouvert pendant un partage d’écran. C’est pour ça qu’il
+                     reste masqué ici.</p>
+                </div>
+              </div>
+            </dd>
+          </div>
+        {% endif %}
+
+      </dl>
+    </div>
+  </section>
+
+  <!-- 4. Sources ------------------------------------------------------------ -->
+  <section class="panneau panneau--b" aria-labelledby="t-sources">
+    <div class="bandeau bandeau--turquoise">
+      <h2 id="t-sources">Sources</h2>
+      <p>D’où viennent les offres, et d’où elles ne viendront pas.</p>
+    </div>
+    <div class="panneau__corps">
+      <ul class="sources">
+        <li class="source">
+          <span class="tag" aria-hidden="true">FT</span>
+          <div>
+            <div class="source__nom">France Travail</div>
+            <p>L’API publique, sous Licence Ouverte 2.0&nbsp;: la réutilisation est autorisée,
+               y compris commerciale, à condition de citer la source et la date.</p>
+          </div>
+        </li>
+        <li class="source">
+          <span class="tag" aria-hidden="true">ATS</span>
+          <div>
+            <div class="source__nom">Boards ATS publics</div>
+            <p>Greenhouse, Lever, Ashby&nbsp;: les pages d’offres que les employeurs publient
+               eux-mêmes, lues telles qu’elles sont servies.</p>
+          </div>
+        </li>
+        <li class="source">
+          <span class="tag" aria-hidden="true">LI</span>
+          <div>
+            <div class="source__nom">LinkedIn</div>
+            <p>Rien n’est lu automatiquement, et c’est un refus assumé&nbsp;: leurs conditions
+               l’interdisent. Une offre LinkedIn entre à la main, collée comme n’importe quelle autre.</p>
+          </div>
+        </li>
+      </ul>
+    </div>
+  </section>
+
+</div>
+{% endblock %}

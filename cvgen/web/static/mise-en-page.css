@@ -218,3 +218,25 @@
   /* Au doigt, tout passe a 44 px. A la souris, la densite reste. */
   .puce, .theme { min-height: 44px; }
 }
+
+/* ================================ la panne ==============================
+
+   Le seul element qui ne disparait JAMAIS sur petit ecran : l'ancienne
+   interface masquait « serveur arrete » sous 820 px, donc un telephone
+   affichait des donnees perimees sans le dire. */
+
+.panne {
+  position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); z-index: 110;
+  display: flex; align-items: center; gap: 18px; max-width: 640px;
+  padding: 16px 16px 16px 22px;
+  background: var(--sombre); color: var(--papier);
+  border-radius: var(--r-panneau); box-shadow: var(--ombre-h);
+}
+.panne__point { width: 10px; height: 10px; flex-shrink: 0; border-radius: var(--r-bol); background: var(--terre); }
+.panne .doux { color: rgba(244,240,226,.76); }
+.panne .btn { white-space: nowrap; border-color: rgba(244,240,226,.44); color: var(--papier); }
+.panne .btn:hover { background: rgba(244,240,226,.14); }
+
+/* Le titre d'une carte ouvre son debrief. Ce n'est pas un lien : un <a>
+   empecherait de saisir la carte par son titre pour la glisser. */
+.carte__titre { cursor: pointer; }

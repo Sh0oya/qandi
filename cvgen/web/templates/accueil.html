@@ -1,0 +1,364 @@
+{% extends "base.html" %}
+{% block titre %}Accueil — Qandi{% endblock %}
+
+{#  Le surligneur. Un seul par ecran, et il se pose sur le chiffre qui porte la
+    decision du jour — jamais sur un chiffre qu'on se contente de lire. Le fond
+    est absolu et masque aux lecteurs d'ecran : c'est de l'encre, pas du sens.  #}
+{% macro surligneur(n) -%}
+<span style="position: relative; display: inline-block;">
+  <span aria-hidden="true" style="position: absolute; left: -.16em; right: -.16em; top: .14em; bottom: .06em;
+        background: rgba(224,177,94,.55); border-radius: 13px 8px 15px 9px / 9px 14px 8px 13px;
+        transform: rotate(-.8deg);"></span>
+  <span style="position: relative;">{{ n }}</span>
+</span>
+{%- endmacro %}
+
+{% block contenu %}
+{#  Ces regles ne vivent que sur cet ecran. Elles restent ici, dans le gabarit,
+    plutot que dans mise-en-page.css, parce qu'aucune n'est encore partagee par
+    un second ecran — le jour ou l'une le sera, elle descendra dans le CSS.
+    Tout ce qui est deja commun (panneau, bandeau, btn, vide, mono, doux) vient
+    d'atelier.css et de mise-en-page.css et n'est pas redefini ici.            #}
+<style>
+  .accueil { max-width: 1320px; margin: 0 auto; padding: 30px 36px 48px; }
+
+  /* --- la phrase d'etat : elle dit l'etat, elle ne salue pas --- */
+  .etat {
+    font-family: var(--serif); font-size: var(--t-3xl); line-height: 1.2;
+    max-width: 760px; margin: 0;
+  }
+
+  /* --- les quatre compteurs : la teinte est en FOND, pas en accent --- */
+  .compteurs {
+    display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 18px; margin-top: 32px;
+  }
+  .compteur { padding: 20px 22px 18px; background: var(--carte); border-radius: var(--r-carte); }
+  .compteur:nth-child(even) { border-radius: var(--r-carte-b); }
+  /* Reperee n'a pas de fond : elle n'est pas encore une etape franchie. Un
+     anneau, et pas un trait sous le chiffre. */
+  .compteur--anneau  { box-shadow: inset 0 0 0 2px var(--avocat); }
+  .compteur--pale    { background: var(--avocat-pale); }
+  .compteur--mi      { background: var(--avocat-mi); }
+  .compteur--attente { background: var(--moutarde-pale); }
+  .compteur__n {
+    display: block; font-family: var(--serif); font-size: 38px; line-height: 1.05;
+    font-variant-numeric: tabular-nums;
+  }
+  .compteur__l { display: block; margin-top: 5px; font-size: 13.5px; color: var(--encre-2); }
+  /* Sur l'avocat moyen, l'encre attenuee descend trop bas : elle reprend sa
+     valeur pleine plutot que de perdre du contraste. */
+  .compteur--mi .compteur__l { color: var(--encre); }
+
+  /* --- les deux colonnes --- */
+  .deux { display: grid; grid-template-columns: 1.32fr 1fr; gap: 20px; margin-top: 20px; align-items: start; }
+  .pile { display: flex; flex-direction: column; gap: 20px; }
+  .panneau__corps { padding: 18px 22px 22px; }
+
+  /* --- a faire maintenant --- */
+  .faire { display: flex; flex-direction: column; gap: 10px; }
+  .faire__ligne {
+    display: flex; align-items: center; gap: 16px; padding: 14px 16px;
+    background: var(--papier); border-radius: var(--r-carte);
+  }
+  .faire__ligne:nth-child(even) { border-radius: var(--r-carte-b); }
+  .faire__n {
+    display: flex; align-items: center; justify-content: center;
+    width: 46px; height: 46px; flex-shrink: 0; border-radius: var(--r-bol);
+    font-family: var(--serif); font-size: 22px; font-variant-numeric: tabular-nums;
+    color: var(--encre);
+  }
+  .faire__n--avocat    { background: var(--avocat-pale); }
+  .faire__n--moutarde  { background: var(--moutarde-pale); }
+  .faire__n--turquoise { background: var(--turquoise-pale); }
+  .faire__n--terre     { background: var(--terre-pale); }
+  .faire__texte { flex: 1; min-width: 0; }
+  .faire__titre  { font-size: 15.5px; font-weight: 500; line-height: 1.35; }
+  .faire__detail { margin: 2px 0 0; font-size: 13.5px; line-height: 1.5; color: var(--encre-2); }
+  .faire .btn { flex-shrink: 0; }
+
+  /* --- ce qui s'est passe : un journal, pas une liste d'actions --- */
+  .passe { display: flex; flex-direction: column; }
+  .passe__ligne { display: flex; align-items: center; gap: 13px; padding: 11px 2px; }
+  .passe__point { width: 9px; height: 9px; flex-shrink: 0; border-radius: var(--r-bol); background: var(--bord); }
+  .passe__point--avocat    { background: var(--avocat); }
+  .passe__point--moutarde  { background: var(--moutarde); }
+  .passe__point--turquoise { background: var(--turquoise); }
+  .passe__point--terre     { background: var(--terre); }
+  .passe__texte { flex: 1; min-width: 0; font-size: 14px; line-height: 1.45; }
+  .passe__quand { flex-shrink: 0; font-size: 12.5px; color: var(--encre-2); }
+
+  /* --- l'entonnoir --- */
+  .barres { display: flex; flex-direction: column; gap: 15px; }
+  .barre-tete { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 6px; font-size: 13.5px; }
+  .barre { height: 22px; border-radius: 999px; background: var(--creux); overflow: hidden; }
+  .barre__plein { display: block; height: 100%; border-radius: 999px; background: var(--avocat); }
+  .barre__plein--avocat    { background: var(--avocat); }
+  .barre__plein--moutarde  { background: var(--moutarde); }
+  .barre__plein--turquoise { background: var(--turquoise); }
+  .barre__plein--terre     { background: var(--terre); }
+  /* L'entonnoir est l'avancement pur : il parle avocat et rien d'autre, et la
+     rampe est celle des colonnes du tableau — pale, moyen, plein. Elle est
+     decalee d'un cran vers le fonce parce que l'avocat pale sur le creux du
+     rail ne se distingue pas du rail lui-meme. */
+  .barre__plein--pale  { background: var(--avocat-mi); }
+  .barre__plein--mi    { background: var(--avocat); }
+  .barre__plein--plein { background: var(--avocat-fonce); }
+  .echelle { margin: 16px 0 0; font-size: 12.5px; line-height: 1.6; color: var(--encre-2); }
+
+  /* --- la derniere veille --- */
+  .veille { display: flex; gap: 30px; flex-wrap: wrap; }
+  .veille__n { display: block; font-size: var(--t-lg); line-height: 1.2; }
+  .veille__l { display: block; margin-top: 2px; font-size: 12.5px; color: var(--encre-2); }
+
+  .vide .btn { margin-top: 6px; }
+
+  @media (max-width: 1180px) {
+    .deux { grid-template-columns: minmax(0, 1fr); }
+    .compteurs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @media (max-width: 720px) {
+    .accueil { padding: 22px 18px 36px; }
+    .etat { font-size: var(--t-2xl); }
+    .compteurs { grid-template-columns: minmax(0, 1fr); }
+    .faire__ligne { flex-wrap: wrap; }
+    .faire .btn { width: 100%; }
+  }
+</style>
+
+<div class="accueil">
+
+  {# ------------------------------------------------- l'etat du jour ------ #}
+  {#  Elle ne se construit que sur `comptes`. Rien n'y est estime : ni un delai,
+      ni une tendance — le contexte n'en porte pas, on ne les invente pas.     #}
+  {% set attente = comptes.postulee %}
+  {% set decision = 'rediger' if comptes.a_rediger
+       else ('envoyer' if comptes.a_envoyer
+       else ('entretien' if comptes.entretien else none)) %}
+
+  <h1 class="etat">
+    {%- if comptes.total == 0 -%}
+      Rien n’est encore suivi. Le tableau se remplit depuis Trouver.
+    {%- else -%}
+      {%- if attente == 0 -%}
+        Aucune candidature n’attend de réponse.
+      {%- else -%}
+        {{ attente }} candidature{{ 's' if attente > 1 }} attend{{ 'ent' if attente > 1 }} une réponse.
+      {%- endif %}
+      {% if decision == 'rediger' %}
+        {{ surligneur(comptes.a_rediger) }} CV rest{{ 'ent' if comptes.a_rediger > 1 else 'e' }} à rédiger.
+      {% elif decision == 'envoyer' %}
+        {{ surligneur(comptes.a_envoyer) }} CV {{ 'sont prêts' if comptes.a_envoyer > 1 else 'est prêt' }} à partir.
+      {% elif decision == 'entretien' %}
+        {{ surligneur(comptes.entretien) }} entretien{{ 's' if comptes.entretien > 1 }}
+        {{ 'sont' if comptes.entretien > 1 else 'est' }} en cours.
+      {% endif %}
+    {%- endif -%}
+  </h1>
+
+  {# ------------------------------------------------- les compteurs ------- #}
+  {#  L'avocat s'epaissit d'une etape a l'autre : rien, pale, moyen. Le
+      quatrieme compteur n'est pas une etape mais une file d'attente, donc
+      moutarde et non avocat.                                                 #}
+  <section class="compteurs" aria-label="L’état du tableau">
+    <div class="compteur compteur--anneau">
+      <span class="compteur__n">{{ comptes.reperee }}</span>
+      <span class="compteur__l">{{ libelle['reperee'] }}{{ 's' if comptes.reperee > 1 }}</span>
+    </div>
+    <div class="compteur compteur--pale">
+      <span class="compteur__n">{{ comptes.postulee }}</span>
+      <span class="compteur__l">{{ libelle['postulee'] }}{{ 's' if comptes.postulee > 1 }}</span>
+    </div>
+    <div class="compteur compteur--mi">
+      <span class="compteur__n">{{ comptes.entretien }}</span>
+      <span class="compteur__l">{{ libelle['entretien'] }}{{ 's' if comptes.entretien > 1 }}</span>
+    </div>
+    <div class="compteur compteur--attente">
+      <span class="compteur__n">{{ comptes.a_rediger }}</span>
+      <span class="compteur__l">En cours de rédaction</span>
+    </div>
+  </section>
+
+  <div class="deux">
+
+    {# ============================================== colonne de gauche ===== #}
+    <div class="pile">
+
+      <section class="panneau">
+        <div class="bandeau bandeau--avocat">
+          <h2>À faire maintenant</h2>
+          <p>Seulement ce qui attend une décision de ta part.</p>
+        </div>
+        <div class="panneau__corps">
+          {% if a_faire %}
+            <div class="faire">
+              {#  La liste arrive deja filtree : elle ne contient jamais de zero,
+                  donc aucune rangee ne dit « 0 chose a faire ».               #}
+              {% for f in a_faire %}
+                <div class="faire__ligne">
+                  {#  Le chiffre n'est pas masque a la synthese vocale et il
+                      n'est pas repete dans le titre : il est dans la pastille
+                      et nulle part ailleurs, sinon on l'entend deux fois.    #}
+                  <span class="faire__n faire__n--{{ f.teinte }}">{{ f.nombre }}</span>
+                  <div class="faire__texte">
+                    <div class="faire__titre">{{ f.titre }}</div>
+                    <p class="faire__detail">{{ f.detail }}</p>
+                  </div>
+                  <a class="btn btn--contour" href="{{ f.href }}">
+                    {{ f.action }}
+                    <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor"
+                         stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M4 10h11"></path><path d="m10.5 5.5 4.5 4.5-4.5 4.5"></path>
+                    </svg>
+                  </a>
+                </div>
+              {% endfor %}
+            </div>
+          {% else %}
+            <div class="vide">
+              <span class="vide__bol" aria-hidden="true"></span>
+              <p class="vide__titre">Rien n’attend de toi.</p>
+              <p class="vide__mot">Le prochain geste est de faire entrer une offre.</p>
+              <a class="btn btn--plein" href="/trouver">Trouver une offre</a>
+            </div>
+          {% endif %}
+        </div>
+      </section>
+
+      <section class="panneau panneau--b">
+        {# Bandeau neutre : un journal n'appartient a aucune des quatre familles,
+           ce sont les points de chaque ligne qui portent la teinte. #}
+        <div class="bandeau">
+          {#  Aucun nombre annonce ici : la liste est plafonnee a six mais elle
+              en contient souvent moins, et un sous-titre qui promet six lignes
+              quand il en arrive deux est un mensonge de plus a corriger.     #}
+          <h2>Ce qui s’est passé</h2>
+          <p>Du plus récent au plus ancien.</p>
+        </div>
+        <div class="panneau__corps">
+          {% if activite %}
+            <div class="passe">
+              {% for a in activite %}
+                <div class="passe__ligne">
+                  <span class="passe__point passe__point--{{ a.teinte }}" aria-hidden="true"></span>
+                  <span class="passe__texte">{{ a.texte }}</span>
+                  <span class="mono passe__quand">{{ a.quand }}</span>
+                </div>
+              {% endfor %}
+            </div>
+          {% else %}
+            <div class="vide">
+              <span class="vide__bol" aria-hidden="true"></span>
+              <p class="vide__titre">Le journal est vide.</p>
+              <p class="vide__mot">Il se remplit dès la première offre traitée.</p>
+              <a class="btn btn--contour" href="/trouver">Faire entrer une offre</a>
+            </div>
+          {% endif %}
+        </div>
+      </section>
+
+    </div>
+
+    {# ============================================== colonne de droite ===== #}
+    <div class="pile">
+
+      <section class="panneau panneau--b">
+        <div class="bandeau bandeau--avocat">
+          <h2>Entonnoir</h2>
+          <p>Où sont les candidatures, étape par étape.</p>
+        </div>
+        <div class="panneau__corps">
+          {% if entonnoir %}
+            {#  L'echelle ne descend pas a zero : un aria-valuemax de 0 ne veut
+                rien dire, et un tableau vide reste un tableau lisible.       #}
+            {% set haut = entonnoir | map(attribute='valeur') | max %}
+            {% set echelle = haut if haut else 1 %}
+            <div class="barres">
+              {% for b in entonnoir %}
+                <div>
+                  <div class="barre-tete">
+                    <span>{{ b.libelle }}</span>
+                    <span class="mono">{{ b.valeur }}</span>
+                  </div>
+                  {#  La barre porte sa valeur reelle et le maximum reel de
+                      l'echelle : la largeur seule mentirait a la synthese
+                      vocale, qui lirait 100 % pour l'etape la plus large.    #}
+                  <div class="barre" role="progressbar"
+                       aria-label="{{ b.libelle }}"
+                       aria-valuenow="{{ b.valeur }}" aria-valuemin="0" aria-valuemax="{{ echelle }}"
+                       aria-valuetext="{{ b.valeur }} sur {{ echelle }}, l’étape la plus large">
+                    <span class="barre__plein barre__plein--{{ b.teinte }}" style="width: {{ b.largeur }}%;"></span>
+                  </div>
+                </div>
+              {% endfor %}
+            </div>
+            <p class="echelle">
+              L’échelle est celle de l’étape la plus large, pas du total&nbsp;:
+              une barre pleine ne veut pas dire toutes les candidatures.
+            </p>
+          {% else %}
+            <div class="vide">
+              <span class="vide__bol" aria-hidden="true"></span>
+              <p class="vide__titre">L’entonnoir n’a rien à montrer.</p>
+              <p class="vide__mot">Il se dessine à partir de la première offre repérée.</p>
+              <a class="btn btn--contour" href="/trouver">Trouver une offre</a>
+            </div>
+          {% endif %}
+        </div>
+      </section>
+
+      {#  L'absence de veille est une absence, pas une panne. Si un jour la
+          veille echoue, cet ecran devra recevoir sa propre variable et son
+          propre rendu : une erreur ne se rend jamais comme un vide.          #}
+      {% if veille %}
+        <section class="panneau">
+          <div class="bandeau bandeau--moutarde">
+            <h2>Dernière veille</h2>
+            <p>{{ veille.quand }}</p>
+          </div>
+          <div class="panneau__corps">
+            {#  Les trois nombres sont comptes separement et l'un peut manquer
+                sans que les autres manquent. Un chiffre absent ne se remplace
+                pas par un zero : il ne s'affiche pas.                        #}
+            <div class="veille">
+              {% if veille.lues is not none %}
+                <div>
+                  <span class="mono veille__n">{{ veille.lues }}</span>
+                  <span class="veille__l">offres lues</span>
+                </div>
+              {% endif %}
+              {% if veille.retenues is not none %}
+                <div>
+                  <span class="mono veille__n">{{ veille.retenues }}</span>
+                  <span class="veille__l">retenue{{ 's' if veille.retenues > 1 }}</span>
+                </div>
+              {% endif %}
+              {% if veille.ecartees is not none %}
+                <div>
+                  <span class="mono veille__n">{{ veille.ecartees }}</span>
+                  <span class="veille__l">écartée{{ 's' if veille.ecartees > 1 }}</span>
+                </div>
+              {% endif %}
+            </div>
+          </div>
+        </section>
+      {% else %}
+        <section class="panneau">
+          <div class="bandeau bandeau--moutarde">
+            <h2>Dernière veille</h2>
+          </div>
+          <div class="panneau__corps">
+            <div class="vide">
+              <span class="vide__bol" aria-hidden="true"></span>
+              <p class="vide__titre">Aucune veille lancée.</p>
+              <p class="vide__mot">La première prend entre 50&nbsp;s et 6&nbsp;min selon le nombre de sources.</p>
+              <a class="btn btn--plein" href="/trouver">Lancer une veille</a>
+            </div>
+          </div>
+        </section>
+      {% endif %}
+
+    </div>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,406 @@
+{% extends "base.html" %}
+{% block titre %}Trouver — Qandi{% endblock %}
+
+{#  Trouver : faire entrer une offre.
+
+    Cet ecran fusionne les anciens onglets « Veille » et « Nouvelle offre ». Ce
+    ne sont pas deux fonctions mais trois portes vers la meme chose, et la
+    troisieme — LinkedIn — est un refus assume, avec son alternative ecrite a
+    cote. C'est pour ca qu'elle est une porte a part entiere et pas une note en
+    bas de page.
+
+    Les couleurs : le bandeau d'une offre dit son etat d'evaluation. Moutarde
+    tant qu'elle attend sa note, avocat une fois notee — les memes deux teintes
+    que la file de l'en-tete et que le bol qui se remplit. Terre ne sert qu'aux
+    deux endroits ou quelque chose est refuse : LinkedIn, et les ecartees.
+#}
+
+{% block contenu %}
+<style>
+  /* Ces regles sont locales a l'ecran Trouver. Elles n'utilisent que les jetons
+     de L'atelier : aucune couleur en dur, aucun rayon rond sur une carte ou un
+     panneau, aucun trait de separation. */
+
+  .chapeau {
+    display: flex; align-items: flex-start; justify-content: space-between;
+    gap: 40px; padding: 30px 36px 10px; flex-wrap: wrap;
+  }
+  .chapeau h1 { font-family: var(--serif); font-weight: 400; font-size: var(--t-2xl); line-height: 1.2; margin: 0; }
+  .chapeau__scan { margin: 7px 0 0; font-size: 14px; color: var(--encre-2); }
+  .chapeau__politique { flex: 0 1 46ch; margin: 4px 0 0; font-size: 14px; line-height: 1.62; color: var(--encre-2); }
+  .chapeau__politique b { font-weight: 500; color: var(--encre); }
+
+  /* --- les trois portes : chacune EST sa teinte, fond compris --- */
+  .portes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; padding: 20px 36px 8px; }
+  .porte {
+    display: flex; flex-direction: column; gap: 13px;
+    padding: 24px 26px 26px; border-radius: var(--r-panneau);
+  }
+  .porte:nth-child(even) { border-radius: var(--r-panneau-b); }
+  .porte--veille   { background: var(--avocat-pale); }
+  .porte--lien     { background: var(--carte); box-shadow: var(--ombre); }
+  .porte--linkedin { background: var(--terre-pale); }
+  .porte h2 { font-size: var(--t-lg); }
+  .porte p { margin: 0; font-size: 14px; line-height: 1.62; color: var(--encre-2); }
+  .porte p b { font-weight: 500; color: var(--encre); }
+  .porte__ligne { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: auto; }
+  .porte__ligne .champ { flex: 1 1 170px; min-width: 0; }
+  .porte__attente { margin: 0; font-size: 13.5px; color: var(--encre-2); }
+  .porte__libelle { font-size: 13.5px; color: var(--encre-2); }
+
+  /* La zone de collage reprend le contour tremble des controles : c'est un
+     champ, pas une surface. */
+  .zone {
+    display: block; width: 100%; box-sizing: border-box; min-height: 92px; resize: vertical;
+    padding: 12px 15px; background: var(--creux); color: var(--encre);
+    border: 1.5px solid var(--bord); border-radius: var(--r-controle);
+    font: 400 14.5px/1.55 var(--sans);
+  }
+  .zone::placeholder { color: var(--encre-2); }
+  .zone:focus-visible { outline: 2.5px solid var(--encre); outline-offset: 3px; }
+
+  /* --- les offres --- */
+  .offres { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; padding: 0 36px 12px; align-items: start; }
+  .offres .vide { grid-column: 1 / -1; }
+
+  .offre__tete { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; }
+  /* Ces deux-la sont dans un .bandeau, qui pose deja un style sur h2 et p : il
+     leur faut la meme specificite pour reprendre la main. */
+  .bandeau .offre__intitule { font-family: var(--serif); font-style: italic; font-size: var(--t-xl); line-height: 1.24; margin: 0; }
+  .bandeau .offre__entreprise { margin: 4px 0 0; font-size: 15.5px; font-weight: 500; color: var(--encre); }
+  .offre__notes { display: flex; gap: 16px; flex-shrink: 0; }
+  .offre__note { display: flex; flex-direction: column; align-items: center; gap: 5px; font-size: 12.5px; color: var(--encre-2); }
+
+  .offre__corps { display: flex; flex-direction: column; gap: 15px; padding: 18px 28px 22px; }
+  .offre__meta { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 12.5px; }
+
+  .offre__attente { display: flex; flex-direction: column; gap: 8px; }
+  .offre__attente p { margin: 0; font-size: 13.5px; color: var(--encre-2); }
+
+  .raisons { display: flex; flex-wrap: wrap; gap: 7px; margin: 0; padding: 0; list-style: none; }
+  .etiquette--neutre { background: var(--creux); color: var(--encre-2); }
+
+  .verdict { padding: 14px 17px 15px; background: var(--creux); border-radius: var(--r-carte-b); }
+  .verdict__mot { margin: 0 0 3px; font-size: 12.5px; font-weight: 500; color: var(--encre-2); }
+  .verdict p { margin: 0; font-size: 14.5px; line-height: 1.58; }
+
+  .deux { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+  .deux h3 { font-size: 16px; line-height: 1.3; margin: 0 0 6px; }
+  .deux ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 5px; }
+  .deux li { position: relative; padding-left: 15px; font-size: 14px; line-height: 1.55; color: var(--encre-2); }
+  .deux li::before {
+    content: ""; position: absolute; left: 0; top: .62em;
+    width: 6px; height: 6px; border-radius: var(--r-bol); background: var(--filet);
+  }
+  /* Les deux seules couleurs de cette liste, et elles disent la meme chose que
+     les intitules : ce qui construit la trajectoire, ce qui la plafonne. */
+  .deux--apports li::before  { background: var(--turquoise); }
+  .deux--impasses li::before { background: var(--terre); }
+  /* « rien d'identifie » n'est ni un apport ni une impasse : sa puce redevient
+     neutre, sinon la couleur annoncerait un contenu qui n'existe pas. */
+  .deux li.rien::before { background: var(--filet); }
+
+  .offre__actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .offre__actions .btn--icone { margin-left: auto; }
+
+  /* --- les ecartees --- */
+  .bas { padding: 14px 36px 40px; }
+  .panneau--creux { background: var(--creux); }
+  .motifs { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 18px 28px 24px; list-style: none; }
+  .motifs li { display: flex; align-items: baseline; gap: 12px; min-height: 30px; font-size: 14.5px; }
+  .motifs li span:first-child { flex: 1; min-width: 0; }
+  .motifs__mot { margin: 0; padding: 0 28px 4px; font-size: 14px; line-height: 1.62; color: var(--encre-2); }
+
+  @media (max-width: 1180px) {
+    .portes, .offres { grid-template-columns: minmax(0, 1fr); }
+  }
+  @media (max-width: 720px) {
+    .chapeau, .portes, .offres, .bas { padding-left: 18px; padding-right: 18px; }
+    .offre__tete { flex-direction: column; gap: 14px; }
+    .deux { grid-template-columns: minmax(0, 1fr); }
+  }
+</style>
+
+{# ---------------------------------------------------------- l'etat, la source #}
+
+{% set en_reserve = offres | length %}
+
+<div class="chapeau">
+  <div>
+    <h1>
+      {% if en_reserve == 0 %}Aucune offre en réserve.
+      {% elif en_reserve == 1 %}Une offre, à trier.
+      {% else %}{{ en_reserve }} offres, à trier.{% endif %}
+    </h1>
+    <p class="chapeau__scan">
+      {% if dernier_scan %}Dernière veille&nbsp;: {{ dernier_scan }}.
+      {% else %}Aucune veille lancée pour l’instant.{% endif %}
+    </p>
+  </div>
+
+  {# La politique de source n'est pas un detail juridique range dans les
+     reglages : c'est le socle du produit, donc elle est ecrite sur l'ecran ou
+     l'on cherche. #}
+  <p class="chapeau__politique">
+    Les requêtes ne viennent pas d’une liste figée&nbsp;: elles dérivent de
+    <b>veille.titres_recherches</b>, dans <b>profile.json</b>. Deux sources, toutes deux
+    autorisées à être reprises — l’<b>API France Travail</b> sous <b>Licence Ouverte 2.0</b>
+    et les <b>boards ATS publics</b> (Greenhouse, Lever, Ashby). Rien d’autre n’est lu.
+  </p>
+</div>
+
+{# ------------------------------------------------------------- trois portes #}
+
+<div class="portes">
+
+  <section class="porte porte--veille" aria-labelledby="porte-veille">
+    <h2 id="porte-veille">Lancer la veille</h2>
+    <p>France Travail et les boards ATS sont interrogés avec tes titres, puis
+       triés sur la séniorité, l’entreprise et la zone géographique.</p>
+    <div class="porte__ligne">
+      <button type="button" class="btn btn--plein" data-veille>Lancer la veille</button>
+    </div>
+    <p class="porte__attente">Compte deux minutes, en fond&nbsp;: tu peux continuer à trier pendant ce temps.</p>
+  </section>
+
+  <section class="porte porte--lien" aria-labelledby="porte-lien">
+    <h2 id="porte-lien">Ajouter par lien</h2>
+    <p>Welcome to the Jungle, une page carrière, Greenhouse, Lever&nbsp;: la description
+       est lue depuis la page, l’offre rejoint la liste ci-dessous.</p>
+    <div class="porte__ligne">
+      <label class="champ">
+        <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor"
+             stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"
+             aria-hidden="true" style="color: var(--encre-2);">
+          <path d="M8.4 11.6a3 3 0 0 0 4.2 0l2.4-2.4a3 3 0 0 0-4.2-4.2l-.9.9"></path>
+          <path d="M11.6 8.4a3 3 0 0 0-4.2 0L5 10.8a3 3 0 0 0 4.2 4.2l.9-.9"></path>
+        </svg>
+        <input id="lien-offre" type="url" inputmode="url" spellcheck="false"
+               placeholder="https://…" aria-label="Lien de l’offre à ajouter">
+      </label>
+      <button type="button" class="btn btn--contour" data-ajouter-lien>Ajouter</button>
+    </div>
+    <p class="porte__attente">La lecture de la page prend une vingtaine de secondes.</p>
+  </section>
+
+  {# Un refus qui ne propose pas son alternative est une impasse. Celui-ci est
+     un principe du produit, pas une limite technique qu'on cacherait. #}
+  <section class="porte porte--linkedin" aria-labelledby="porte-linkedin">
+    <h2 id="porte-linkedin">LinkedIn&nbsp;: coller le texte</h2>
+    <p>Les conditions d’utilisation de LinkedIn interdisent la lecture automatisée de
+       ses pages, <b>y compris par une extension de navigateur</b>. Qandi ne les lit donc
+       pas. L’alternative&nbsp;: ouvre l’offre sur LinkedIn, sélectionne toute la page
+       (<b>Ctrl+A</b>), copie (<b>Ctrl+C</b>), colle ici — lien compris, pour la traçabilité.
+       <b>Le CV produit est identique</b>&nbsp;: c’est le même texte qui arrive au même
+       endroit.</p>
+    <label class="porte__libelle" for="texte-offre">Texte de l’offre</label>
+    <textarea class="zone" id="texte-offre"
+              placeholder="Colle ici l’intitulé, l’entreprise, les missions, le profil recherché…"></textarea>
+    <div class="porte__ligne">
+      <button type="button" class="btn btn--contour" data-coller>Générer le CV</button>
+    </div>
+    <p class="porte__attente">Compte six minutes.</p>
+  </section>
+
+</div>
+
+{# --------------------------------------------------------- tri et evaluation #}
+
+<div class="outils">
+  <div class="outils__gauche" role="group" aria-label="Trier les offres">
+    <span class="doux">Trier par</span>
+    <button type="button" class="puce" data-tri="pertinence" aria-pressed="true">Pertinence</button>
+    <button type="button" class="puce" data-tri="match" aria-pressed="false">Match</button>
+    <button type="button" class="puce" data-tri="trajectoire" aria-pressed="false">Trajectoire</button>
+  </div>
+
+  <div class="outils__droite">
+    {% if restent_a_evaluer %}
+      <span class="doux">
+        <span class="mono">{{ restent_a_evaluer }}</span>
+        offre{{ 's' if restent_a_evaluer > 1 }} sans note
+      </span>
+      <button type="button" class="btn btn--contour" data-evaluer>Évaluer les {{ restent_a_evaluer }}</button>
+      {# 80 s par offre : la mesure, pas une promesse ronde. #}
+      {% set secondes = restent_a_evaluer * 80 %}
+      <span class="doux">
+        80 secondes par offre, soit
+        {% if secondes < 120 %}<span class="mono">{{ secondes }}</span> secondes
+        {%- else %}environ <span class="mono">{{ secondes // 60 }}</span> minutes{% endif %},
+        en fond.
+      </span>
+    {% else %}
+      <span class="doux">Toutes les offres portent leur note.</span>
+    {% endif %}
+  </div>
+</div>
+
+{# ------------------------------------------------------------- les offres
+
+   Une erreur de chargement ne se rend jamais ici comme un vide : elle passe par
+   le canal de retour de l'en-tete, avec son code et son « Réessayer ». Le bloc
+   .vide ci-dessous ne dit qu'une seule chose, et elle est vraie : il n'y a rien
+   en reserve. #}
+
+<div class="offres">
+  {% for o in offres %}
+    <article class="panneau{% if loop.index is even %} panneau--b{% endif %}" data-offre="{{ o.id }}">
+
+      {# Le bandeau porte l'etat d'evaluation : moutarde tant que l'offre attend
+         sa note, avocat une fois qu'elle l'a. #}
+      <div class="bandeau {{ 'bandeau--avocat' if o.evaluee else 'bandeau--moutarde' }}">
+        <div class="offre__tete">
+          <div style="min-width: 0;">
+            <h2 class="offre__intitule">{{ o.title }}</h2>
+            <p class="offre__entreprise">{{ o.company }}</p>
+          </div>
+
+          <div class="offre__notes">
+            <span class="offre__note">
+              <span class="bol{% if o.evaluee %} bol--plein{% endif %}">
+                <i></i><b></b>
+                <span>{{ o.match if o.match is not none else '—' }}</span>
+              </span>
+              match
+            </span>
+            <span class="offre__note">
+              <span class="bol bol--traj{% if o.evaluee %} bol--plein{% endif %}">
+                <i></i><b></b>
+                <span>{{ o.trajectoire if o.trajectoire is not none else '—' }}</span>
+              </span>
+              traj.
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <div class="offre__corps">
+
+        <div class="offre__meta">
+          {% set p = pastille(o.source) %}
+          <span class="tag" title="{{ p[1] }}">{{ p[0] }}</span>
+          <span class="mono doux">
+            {%- if o.location %}{{ o.location }}{% endif -%}
+            {%- if o.location and o.age_jours is not none %} · {% endif -%}
+            {%- if o.age_jours is not none -%}
+              {% if o.age_jours == 0 %}aujourd’hui
+              {% elif o.age_jours == 1 %}hier
+              {% else %}il y a {{ o.age_jours }} jours{% endif %}
+            {%- endif -%}
+          </span>
+          {% if o.score is not none %}
+            {# La pertinence est calculee sans appeler le modele : titre, fraicheur,
+               lieu. Elle reste neutre — elle n'appartient a aucune des quatre
+               familles, et le bol est deja pris par le match. #}
+            <span class="doux" aria-hidden="true">·</span>
+            <span class="mono doux">pertinence {{ o.score }}</span>
+          {% endif %}
+        </div>
+
+        {% if not o.evaluee %}
+          {# Le segment glisse sans se remplir : la duree reelle varie trop pour
+             qu'une barre qui avance soit honnete. #}
+          <div class="offre__attente">
+            <div class="indetermine" aria-hidden="true"><i></i></div>
+            <p>Évaluation en cours.</p>
+          </div>
+        {% endif %}
+
+        {% if o.reasons %}
+          <ul class="raisons">
+            {% for r in o.reasons %}
+              <li class="etiquette etiquette--neutre">{{ r }}</li>
+            {% endfor %}
+          </ul>
+        {% endif %}
+
+        {% if o.verdict %}
+          <div class="verdict">
+            <p class="verdict__mot">Verdict</p>
+            <p>{{ o.verdict }}</p>
+          </div>
+        {% endif %}
+
+        {% if o.apports or o.impasses %}
+          <div class="deux">
+            <div class="deux--apports">
+              <h3>Ce que ce poste construit</h3>
+              <ul>
+                {% for a in o.apports %}<li>{{ a }}</li>
+                {% else %}<li class="rien">Rien d’identifié.</li>{% endfor %}
+              </ul>
+            </div>
+            <div class="deux--impasses">
+              <h3>Ce qu’il n’apportera pas</h3>
+              <ul>
+                {% for i in o.impasses %}<li>{{ i }}</li>
+                {% else %}<li class="rien">Rien d’identifié.</li>{% endfor %}
+              </ul>
+            </div>
+          </div>
+        {% endif %}
+
+        <div class="offre__actions">
+          <button type="button" class="btn btn--plein" data-rediger="{{ o.id }}">Rédiger le CV · six minutes</button>
+
+          {% if o.url %}
+            <a class="btn btn--contour" href="{{ o.url }}" target="_blank" rel="noopener noreferrer">
+              <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"
+                   stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M11 3h6v6"></path><path d="M17 3 9 11"></path>
+                <path d="M15 12v4a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h4"></path>
+              </svg>Voir l’offre
+            </a>
+          {% endif %}
+
+          <button type="button" class="btn btn--icone btn--terre"
+                  data-ecarter-offre="{{ o.id }}"
+                  aria-label="Écarter {{ o.title }} chez {{ o.company }}">
+            <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor"
+                 stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+              <path d="M6 6l8 8M14 6l-8 8"></path>
+            </svg>
+          </button>
+        </div>
+
+      </div>
+    </article>
+  {% else %}
+    <div class="vide">
+      <span class="vide__bol" aria-hidden="true"></span>
+      <p class="vide__titre">Rien en réserve.</p>
+      <p class="vide__mot">Lance la veille, ou colle un lien&nbsp;: l’offre arrivera ici.</p>
+    </div>
+  {% endfor %}
+</div>
+
+{# ------------------------------------------------------------- les ecartees #}
+
+{% if ecartees %}
+  {% set total_ecarte = ecartees | sum(attribute='nombre') %}
+  <div class="bas">
+    {# Terre, parce qu'un ecart est un « non » — et le panneau reste ouvert :
+       un filtre qui jette sans dire pourquoi ne se corrige jamais. #}
+    <section class="panneau panneau--creux" aria-labelledby="titre-ecartees">
+      <div class="bandeau bandeau--terre">
+        <h2 id="titre-ecartees">
+          <span class="mono">{{ total_ecarte }}</span>
+          piste{{ 's' if total_ecarte > 1 }} écartée{{ 's' if total_ecarte > 1 }} au tri
+        </h2>
+        <p>Le filtre conserve le motif de chaque écart&nbsp;: rien ne disparaît sans raison
+           consultable. Une piste écartée à tort se remet dans la veille depuis cette liste.</p>
+      </div>
+      <ul class="motifs">
+        {% for e in ecartees %}
+          <li>
+            <span>{{ e.motif }}</span>
+            <span class="mono doux">{{ e.nombre }}</span>
+          </li>
+        {% endfor %}
+      </ul>
+      <p class="motifs__mot">Ces offres ne sont ni supprimées ni refusées&nbsp;: elles sont de côté.</p>
+    </section>
+  </div>
+{% endif %}
+
+{% endblock %}

@@ -122,5 +122,63 @@ class Interface(unittest.TestCase):
                 self.assertEqual(r.status_code, 404)
 
 
+    # ------------------------------------------------------- les autres ecrans
+
+    def test_les_quatre_ecrans_repondent(self):
+        for chemin in ("/accueil", "/trouver", "/reglages"):
+            with self.subTest(ecran=chemin):
+                r = self.client.get(chemin, params={"token": self.jeton})
+                self.assertEqual(r.status_code, 200, chemin)
+
+    def test_a_faire_ne_liste_pas_de_zero(self):
+        """« Une liste de zeros n'est pas une liste de taches. » Le magasin de
+        test n'a aucun CV pret : la ligne ne doit pas apparaitre."""
+        r = self.client.get("/accueil", params={"token": self.jeton})
+        self.assertNotIn("CV prêts, pas encore envoyés", r.text)
+
+    def test_le_debrief_existe_et_repond_404_sinon(self):
+        r = self.client.get("/debrief/b.pdf", params={"token": self.jeton})
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("Sillage", r.text)
+        self.assertEqual(
+            self.client.get("/debrief/inconnue", params={"token": self.jeton}).status_code,
+            404)
+
+    def test_le_debrief_ne_montre_aucun_cout(self):
+        """En SaaS l'utilisateur ne pose pas sa cle d'API : ce cout est celui de
+        l'operateur, pas le sien. Il n'a rien a faire dans le produit."""
+        import re
+        r = self.client.get("/debrief/b.pdf", params={"token": self.jeton})
+        # Une devise, pas le raccourci $ du JavaScript : un montant est un
+        # nombre suivi d'un symbole.
+        montant = re.search(r"\d[\d\s.,]*\s*[$€]", r.text)
+        self.assertIsNone(montant, f"montant trouvé : {montant.group(0) if montant else ''}")
+        for mot in ("coût", "Coût", "dépense", "facturé"):
+            self.assertNotIn(mot, r.text, f"« {mot} » ne doit pas figurer")
+
+    def test_le_jeton_reste_masque_dans_les_reglages(self):
+        """Cet onglet finit ouvert pendant un partage d'ecran."""
+        r = self.client.get("/reglages", params={"token": self.jeton})
+        self.assertNotIn(self.jeton, r.text)
+        self.assertIn("•", r.text)
+
+    # -------------------------------------------------------- faire entrer
+
+    def test_le_seuil_de_200_caracteres_dit_ce_qui_manque(self):
+        """Le bouton restait desactive sans jamais expliquer pourquoi."""
+        r = self.client.post("/api/generer", params={"token": self.jeton},
+                             json={"texte": "trop court"})
+        self.assertEqual(r.status_code, 422)
+        self.assertIn("190 caractères", r.json()["detail"])
+
+    def test_linkedin_est_refuse_avant_tout_appel_reseau(self):
+        """Ses conditions interdisent la lecture automatisee. Le refus doit
+        partir du code, sans qu'une seule requete soit emise."""
+        r = self.client.post("/api/veille/ajouter", params={"token": self.jeton},
+                             json={"url": "https://www.linkedin.com/jobs/view/123456"})
+        self.assertEqual(r.status_code, 422)
+        self.assertIn("linkedin", r.json()["detail"].lower())
+
+
 if __name__ == "__main__":
     unittest.main()

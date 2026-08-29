@@ -229,7 +229,7 @@ def from_url(url: str) -> Offer:
         raise ScoutError(
             "LinkedIn n'autorise pas la lecture automatisee de ses pages. Ouvre "
             "l'offre, selectionne le texte (Ctrl+A puis Ctrl+C) et colle-le dans "
-            "l'onglet « Nouvelle offre » : le CV produit est identique."
+            "« Trouver » : le CV produit est identique."
         )
 
     html = _get(url, timeout=30)
@@ -256,7 +256,7 @@ def from_url(url: str) -> Offer:
     if len(description) < 200:
         raise ScoutError(
             "je n'arrive pas a lire cette offre depuis son lien. Ouvre la page et "
-            "utilise Ctrl+Shift+Y, ou colle le texte dans l'onglet Nouvelle offre."
+            "utilise Ctrl+Shift+Y, ou colle le texte dans « Trouver »."
         )
 
     host = urllib.parse.urlparse(url).netloc.lower()

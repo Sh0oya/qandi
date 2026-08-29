@@ -1,0 +1,619 @@
+{% extends "base.html" %}
+{% block titre %}{{ c.company }} — Qandi{% endblock %}
+
+{# Les memes teintes d'etape que le tableau : une carte et son debrief ne
+   peuvent pas dire deux choses differentes de la meme candidature. #}
+{% set teinte = {'reperee': 'papier', 'postulee': 'pale', 'entretien': 'mi', 'offre': 'plein'} %}
+{% set ici = teinte.get(c.stage, 'refus') %}
+{% set bande = 'bandeau--terre' if c.stage == 'refusee' else 'bandeau--avocat' %}
+
+{% block contenu %}
+{#  Le style vit dans le gabarit : ce livrable est un fichier unique et ne
+    touche ni atelier.css ni mise-en-page.css. Tout passe par les jetons — pas
+    une seule couleur en dur, sinon le theme du soir se casse. Rien ici ne
+    redefinit une primitive : ce sont des mises en page, et deux tailles.  #}
+<style>
+  .debrief { max-width: 1000px; margin: 0 auto; padding: 24px 36px 76px;
+             display: flex; flex-direction: column; gap: 20px; }
+
+  /* --- l'en-tete ------------------------------------------------------- */
+  .retour-tableau { display: inline-flex; align-items: center; gap: 8px;
+                    min-height: 44px; font-size: 14px; color: var(--encre-2); }
+  .retour-tableau:hover { color: var(--encre); }
+
+  /* Ces trois-la sont des <p> dans un .bandeau, et `.bandeau p` d'atelier.css
+     les ramenerait a 14 px : il faut deux classes pour passer devant, pas une.
+     Sans ca l'intitule de poste se rend a 14 px et le titre disparait. */
+  .bandeau .etat { display: flex; align-items: center; gap: 10px; margin: 0 0 12px;
+                   font-size: 13.5px; color: var(--encre-2); }
+  .dossier__entreprise { font-family: var(--sans); font-size: 17px; font-weight: 500;
+                         line-height: 1.35; }
+  /* La voix de la marge : l'italique de Newsreader, pas une manuscrite. */
+  .bandeau .dossier__poste { margin: 2px 0 0; font-family: var(--serif); font-style: italic;
+                             font-size: 27px; line-height: 1.24; color: var(--encre); }
+  .bandeau .dossier__meta { display: flex; align-items: center; gap: 10px; margin: 14px 0 0;
+                            font-size: 12.5px; color: var(--encre-2); }
+  .dossier__actions { display: flex; flex-wrap: wrap; gap: 10px; padding: 18px 26px 20px; }
+  .deplacer { position: relative; display: inline-flex; }
+
+  /* --- les deux notes --------------------------------------------------- */
+  .notes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px;
+           align-items: start; }
+  .note-corps { display: flex; align-items: center; gap: 20px;
+                padding: 22px 26px 24px; background: var(--papier); }
+  .note-mot { margin: 0; font-size: 14.5px; line-height: 1.55; }
+  /* Le bol grandit, il ne change pas de nature. Le nombre reste en DM Mono
+     comme sur le tableau : c'est un nombre calcule, et il se lit pareil aux
+     deux endroits. */
+  .bol--grand { width: 88px; height: 88px; }
+  .bol--grand b { inset: 9px; }
+  .bol--grand span { font-size: 31px; }
+  .mention { margin: -6px 0 0; padding: 0 6px; font-size: 13px; color: var(--encre-2); }
+
+  /* --- les blocs de texte ---------------------------------------------- */
+  .corps { padding: 20px 28px 24px; }
+  .corps p { margin: 0 0 14px; font-size: 15px; line-height: 1.72; }
+  .corps p:last-child { margin-bottom: 0; }
+  .amorce { font-weight: 600; }
+  .amorce--traj { color: var(--turquoise-fonce); }
+
+  .alerte { display: flex; align-items: flex-start; gap: 14px; }
+  .alerte svg { flex-shrink: 0; margin-top: 2px; color: var(--terre-fonce); }
+  .alerte p { margin: 0; font-size: 14.5px; line-height: 1.6; }
+
+  /* --- les paires de colonnes ------------------------------------------ */
+  .paire { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px;
+           align-items: start; }
+  .paire .bandeau h2 { font-size: var(--t-lg); }
+
+  .liste { list-style: none; margin: 0; padding: 18px 26px 22px;
+           display: flex; flex-direction: column; gap: 11px; }
+  .liste li { display: flex; gap: 11px; font-size: 14.5px; line-height: 1.55; }
+  .signe { flex: 0 0 12px; font-family: var(--mono); font-size: 14px; line-height: 1.55; }
+  .signe--avocat { color: var(--avocat-fonce); }
+  .signe--terre  { color: var(--terre-fonce); }
+  .signe--neutre { color: var(--encre-2); }
+
+  .mots { list-style: none; margin: 0; padding: 18px 26px 22px;
+          display: flex; flex-wrap: wrap; gap: 8px; }
+  .mot { display: inline-flex; align-items: center; height: 28px; padding: 0 13px;
+         border-radius: 999px; background: var(--avocat-pale); color: var(--avocat-fonce);
+         font-size: 13px; }
+
+  /* --- ce qui a ete tranche, la lettre, le contact ---------------------- */
+  .tranche { padding: 22px 26px 24px; background: var(--papier); }
+  .tranche h3 { font-family: var(--sans); font-size: 13.5px; font-weight: 600; }
+  .tranche h3 + .liste { padding: 12px 0 0; }
+  .tranche__bloc + .tranche__bloc { margin-top: 22px; }
+  .tranche__mot { margin: 20px 0 0; font-size: 13.5px; line-height: 1.6; color: var(--encre-2); }
+
+  .lettre__haut { display: flex; align-items: center; justify-content: space-between;
+                  gap: 16px; flex-wrap: wrap; }
+  .lettre { margin: 0; padding: 24px 28px; background: var(--papier);
+            white-space: pre-wrap; font-family: var(--sans); font-size: 14.5px;
+            line-height: 1.76; }
+
+  .contact { display: flex; align-items: center; justify-content: space-between;
+             gap: 16px; flex-wrap: wrap; }
+  .contact h2 { font-family: var(--sans); font-size: 15.5px; font-weight: 500; }
+  .contact__valeur { margin: 3px 0 0; font-size: 15px; }
+
+  /* --- la derniere ligne ------------------------------------------------ */
+  .pied { list-style: none; margin: 0; padding: 4px 8px;
+          display: flex; flex-wrap: wrap; gap: 6px 14px;
+          font-size: 13px; color: var(--encre-2); }
+  .pied li { display: inline-flex; align-items: baseline; gap: 14px; }
+  .pied li + li::before { content: "·"; }
+
+  @media (max-width: 860px) {
+    .debrief { padding-left: 18px; padding-right: 18px; }
+    .notes, .paire { grid-template-columns: minmax(0, 1fr); }
+    .dossier__poste { font-size: 23px; }
+  }
+</style>
+
+<div class="debrief" data-cle="{{ c.key }}" data-nom="{{ c.company }}">
+
+  {# ---------------------------------------------------------- 1. l'en-tete #}
+  <a class="retour-tableau" href="/suivre">
+    <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor"
+         stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M16 10H4"></path><path d="M9 5l-5 5 5 5"></path>
+    </svg>Le tableau
+  </a>
+
+  <section class="panneau">
+    <div class="bandeau {{ bande }}" id="bandeau-etat">
+      <p class="etat">
+        <span class="pastille-etape pastille-etape--{{ ici }}" id="etat-pastille" aria-hidden="true"></span>
+        <span id="etat-libelle">{{ libelle.get(c.stage, c.stage) }}</span>
+        {% if c.stage_at %}
+          <span id="etat-quand">le <span class="mono">{{ c.stage_at | jour }}</span></span>
+        {% endif %}
+      </p>
+
+      <h1 class="dossier__entreprise">{{ c.company }}</h1>
+      <p class="dossier__poste">{{ c.job_title }}</p>
+
+      <p class="dossier__meta">
+        {% set p = pastille(c.source) %}
+        <span class="tag" title="{{ p[1] }}">{{ p[0] }}</span>
+        {% if c.location %}<span>{{ c.location }}</span>{% endif %}
+        {% if not c.has_document %}<span class="etiquette etiquette--a-rediger">à rédiger</span>{% endif %}
+      </p>
+    </div>
+
+    <div class="dossier__actions">
+      {% if c.has_document %}
+        <a class="btn btn--contour" href="/fichier?cle={{ c.key | urlencode }}"
+           target="_blank" rel="noopener">
+          <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor"
+               stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M11 3h6v6"></path><path d="M17 3 9 11"></path>
+            <path d="M15 12v4a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h4"></path>
+          </svg>Ouvrir le PDF
+        </a>
+      {% endif %}
+
+      {% if c.offer_url %}
+        <a class="btn btn--contour" href="{{ c.offer_url }}" target="_blank" rel="noopener">
+          <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor"
+               stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M8.6 11.4a3.2 3.2 0 0 0 4.6.3l2.3-2.3a3.2 3.2 0 0 0-4.5-4.5l-1.3 1.3"></path>
+            <path d="M11.4 8.6a3.2 3.2 0 0 0-4.6-.3L4.5 10.6a3.2 3.2 0 0 0 4.5 4.5l1.3-1.3"></path>
+          </svg>Voir l’offre
+        </a>
+      {% endif %}
+
+      {# Le deplacement est un menu a lui, et non celui du tableau : atelier.js
+         cable le sien sur .menu et attend une carte dans une colonne. Ici il n'y
+         a ni l'une ni l'autre, il aurait casse au premier clic. #}
+      <div class="deplacer">
+        <button type="button" class="btn btn--contour" id="deplacer"
+                aria-haspopup="menu" aria-expanded="false">
+          <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor"
+               stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M10 4v12"></path><path d="M6 12l4 4 4-4"></path>
+          </svg>Déplacer
+        </button>
+        <div class="menu__panneau" id="deplacer-panneau" role="menu" aria-label="Déplacer vers" hidden>
+          {% for e in etapes %}
+            <button type="button" role="menuitem"
+                    class="menu__item{% if e == c.stage %} menu__item--ici{% endif %}"
+                    data-etape="{{ e }}" data-teinte="{{ teinte[e] }}" data-libelle="{{ libelle[e] }}">
+              <span class="pastille-etape pastille-etape--{{ teinte[e] }}" aria-hidden="true"></span>
+              {{ libelle[e] }}
+              <span class="menu__ici" aria-hidden="true" {% if e != c.stage %}hidden{% endif %}>ici</span>
+            </button>
+          {% endfor %}
+        </div>
+      </div>
+
+      {% if c.stage != 'refusee' %}
+        <button type="button" class="btn btn--terre" id="refuser"
+                data-etape="refusee" data-teinte="refus" data-libelle="Refusée">
+          <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor"
+               stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+            <path d="M6 6l8 8M14 6l-8 8"></path>
+          </svg>Marquer refusée
+        </button>
+      {% endif %}
+    </div>
+  </section>
+
+  {# ------------------------------------------------------- 2. les deux notes #}
+  {% if c.score is not none or c.trajectory_score is not none %}
+    <section class="notes">
+      <article class="panneau">
+        <div class="bandeau bandeau--avocat"><h2>Match</h2></div>
+        <div class="note-corps">
+          <span class="bol bol--grand {% if c.has_document %}bol--plein{% else %}bol--estime{% endif %}">
+            <i></i><b></b>
+            <span>{% if not c.has_document %}≈{% endif %}{{ c.score if c.score is not none else '—' }}</span>
+          </span>
+          <p class="note-mot">Correspondance avec ton profil aujourd’hui</p>
+        </div>
+      </article>
+
+      <article class="panneau panneau--b">
+        <div class="bandeau bandeau--turquoise"><h2>Trajectoire</h2></div>
+        <div class="note-corps">
+          <span class="bol bol--traj bol--grand {% if c.has_document %}bol--plein{% else %}bol--estime{% endif %}">
+            <i></i><b></b>
+            <span>{% if not c.has_document %}≈{% endif %}{{ c.trajectory_score if c.trajectory_score is not none else '—' }}</span>
+          </span>
+          <p class="note-mot">Rapprochement d’un poste Forward Deployed à deux ans</p>
+        </div>
+      </article>
+    </section>
+
+    <p class="mention">Les deux notes sont additionnées en Python, pas rédigées par le
+      modèle.{% if not c.has_document %} Sans document généré, le tilde dit que ce sont
+      des pré-évaluations.{% endif %}</p>
+  {% endif %}
+
+  {# -------------------------------------------------- 3. le point bloquant #}
+  {% if c.exclusion_warning %}
+    <section class="panneau">
+      <div class="bandeau bandeau--terre alerte">
+        <svg width="19" height="19" viewBox="0 0 20 20" fill="none" stroke="currentColor"
+             stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M10 3.4 2.7 16.1a1 1 0 0 0 .87 1.5h12.86a1 1 0 0 0 .87-1.5L10 3.4Z"></path>
+          <path d="M10 8.1v3.5"></path><path d="M10 14.4h.01"></path>
+        </svg>
+        <p>{{ c.exclusion_warning }}</p>
+      </div>
+    </section>
+  {% endif %}
+
+  {# ------------------------------------------------- 4. pourquoi cette note #}
+  {% if c.score_rationale or c.trajectory_rationale %}
+    <section class="panneau">
+      <div class="bandeau bandeau--avocat"><h2>Pourquoi cette note</h2></div>
+      <div class="corps">
+        {% if c.score_rationale %}<p>{{ c.score_rationale }}</p>{% endif %}
+        {% if c.trajectory_rationale %}
+          <p><strong class="amorce amorce--traj">Trajectoire.</strong> {{ c.trajectory_rationale }}</p>
+        {% endif %}
+      </div>
+    </section>
+  {% endif %}
+
+  {# ------------------------------------- 5. mots-cles repris / ce qui manque #}
+  {% if c.matched_keywords or c.missing_requirements %}
+    <section class="paire">
+      {% if c.matched_keywords %}
+        <article class="panneau">
+          <div class="bandeau bandeau--avocat"><h2>Mots-clés repris</h2></div>
+          <ul class="mots">
+            {% for mot in c.matched_keywords %}<li class="mot">{{ mot }}</li>{% endfor %}
+          </ul>
+        </article>
+      {% endif %}
+
+      {% if c.missing_requirements %}
+        <article class="panneau panneau--b">
+          <div class="bandeau bandeau--terre"><h2>Ce qui te manque</h2></div>
+          <ul class="liste">
+            {% for item in c.missing_requirements %}
+              <li><span class="signe signe--terre" aria-hidden="true">−</span>{{ item }}</li>
+            {% endfor %}
+          </ul>
+        </article>
+      {% endif %}
+    </section>
+  {% endif %}
+
+  {# -------------------------------- 6. ce que ce poste construit, ou non #}
+  {% if c.apports or c.impasses %}
+    <section class="paire">
+      {% if c.apports %}
+        <article class="panneau">
+          <div class="bandeau bandeau--avocat"><h2>Ce que ce poste construit</h2></div>
+          <ul class="liste">
+            {% for item in c.apports %}
+              <li><span class="signe signe--avocat" aria-hidden="true">+</span>{{ item }}</li>
+            {% endfor %}
+          </ul>
+        </article>
+      {% endif %}
+
+      {% if c.impasses %}
+        <article class="panneau panneau--b">
+          <div class="bandeau"><h2>Ce qu’il n’apportera pas</h2></div>
+          <ul class="liste">
+            {% for item in c.impasses %}
+              <li><span class="signe signe--neutre" aria-hidden="true">·</span>{{ item }}</li>
+            {% endfor %}
+          </ul>
+        </article>
+      {% endif %}
+    </section>
+  {% endif %}
+
+  {# ------------------------------------------- 7. ce que la generation a tranche #}
+  {% if c.trims or c.missing_info %}
+    <section class="panneau">
+      <div class="bandeau bandeau--moutarde"><h2>Ce que la génération a dû trancher</h2></div>
+      <div class="tranche">
+        {% if c.trims %}
+          <div class="tranche__bloc">
+            <h3>Coupes pour tenir en une page</h3>
+            <ul class="liste">
+              {% for item in c.trims %}
+                <li><span class="signe signe--neutre" aria-hidden="true">−</span>{{ item }}</li>
+              {% endfor %}
+            </ul>
+          </div>
+        {% endif %}
+
+        {% if c.missing_info %}
+          <div class="tranche__bloc">
+            <h3>Infos absentes de tes sources</h3>
+            <ul class="liste">
+              {% for item in c.missing_info %}
+                <li><span class="signe signe--neutre" aria-hidden="true">·</span>{{ item }}</li>
+              {% endfor %}
+            </ul>
+          </div>
+          <p class="tranche__mot">Le modèle a refusé d’inventer ces valeurs : elles restent
+            à compléter à la main, dans le PDF ou dans tes sources.</p>
+        {% endif %}
+      </div>
+    </section>
+  {% endif %}
+
+  {# --------------------------------------------- 8. la lettre de motivation #}
+  <section class="panneau">
+    <div class="bandeau lettre__haut">
+      <div>
+        <h2>Lettre de motivation</h2>
+        {% if c.cover_letter %}
+          <p><span class="mono">{{ c.cover_letter.split() | length }}</span> mots</p>
+        {% endif %}
+      </div>
+      {% if c.cover_letter %}
+        <button type="button" class="btn btn--contour" data-copier="#lettre"
+                data-fait="Lettre copiée">
+          <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor"
+               stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="7" y="7" width="9.5" height="9.5" rx="2.4"></rect>
+            <path d="M13 4.5H5.5a1 1 0 0 0-1 1V13"></path>
+          </svg>Copier
+        </button>
+      {% endif %}
+    </div>
+
+    {% if c.cover_letter %}
+      <p class="lettre" id="lettre">{{ c.cover_letter }}</p>
+    {% else %}
+      <div class="vide">
+        <span class="vide__bol" aria-hidden="true"></span>
+        <p class="vide__titre">Pas encore de lettre.</p>
+        <p class="vide__mot">Elle s’écrit avec le CV : compte six minutes.</p>
+      </div>
+    {% endif %}
+  </section>
+
+  {# -------------------------------------------------------- 9. le contact #}
+  {% if c.application_contact %}
+    <section class="panneau">
+      <div class="bandeau bandeau--avocat contact">
+        <div>
+          <h2>Contact de candidature</h2>
+          <p class="contact__valeur" id="contact">{{ c.application_contact }}</p>
+        </div>
+        <button type="button" class="btn btn--contour" data-copier="#contact"
+                data-fait="Adresse copiée">
+          <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor"
+               stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="7" y="7" width="9.5" height="9.5" rx="2.4"></rect>
+            <path d="M13 4.5H5.5a1 1 0 0 0-1 1V13"></path>
+          </svg>Copier l’adresse
+        </button>
+      </div>
+    </section>
+  {% endif %}
+
+  {# ------------------------------------------------- 10. la ligne du bas #}
+  {# Aucun cout, aucun prix : l'utilisateur d'un SaaS ne pose pas sa cle et n'a
+     donc pas a lire ce que sa page a coute. #}
+  {% if c.generated_at or c.pages or c.language or c.angle %}
+  <ul class="pied">
+    {% if c.generated_at %}
+      <li>Généré le <span class="mono">{{ c.generated_at | jour }}</span></li>
+    {% endif %}
+    {% if c.pages %}
+      <li><span class="mono">{{ c.pages }}</span>&nbsp;page{{ 's' if c.pages > 1 }}</li>
+    {% endif %}
+    {% if c.language %}<li>Langue&nbsp;: {{ c.language }}</li>{% endif %}
+    {% if c.angle %}<li>Angle&nbsp;: {{ c.angle }}</li>{% endif %}
+  </ul>
+  {% endif %}
+
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+/* Le debrief est une page a lui : atelier.js garde ses fonctions dans sa
+   fermeture et cable son menu sur .menu, .carte et .colonne — trois choses qui
+   n'existent pas ici. Ces quatre-vingts lignes ne sont donc pas un doublon
+   qu'on pourrait retirer, c'est le meme trajet sans le tableau. */
+(function () {
+  "use strict";
+
+  var SOBRE = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  var $ = function (s, r) { return (r || document).querySelector(s); };
+  var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
+
+  var page = $(".debrief");
+  if (!page) return;
+  var CLE = page.dataset.cle, NOM = page.dataset.nom;
+
+  /* Un echec ne se rend jamais comme un vide : il porte son code, dit que les
+     donnees sont intactes, et reste jusqu'a ce qu'on le ferme. */
+  function signal(texte, options) {
+    options = options || {};
+    var zone = $("#retours");
+    if (!zone) return;
+    var el = document.createElement("div");
+    el.className = "retour" + (options.echec ? " retour--echec" : "");
+    if (!SOBRE) el.classList.add("surgit");
+    var point = document.createElement("span");
+    point.className = "retour__point";
+    var mot = document.createElement("span");
+    mot.textContent = texte;
+    el.appendChild(point); el.appendChild(mot);
+    if (options.action) {
+      var b = document.createElement("button");
+      b.type = "button";
+      b.textContent = options.action;
+      b.addEventListener("click", function () { el.remove(); options.surAction(); });
+      el.appendChild(b);
+    }
+    zone.appendChild(el);
+    if (!options.echec) setTimeout(function () { el.remove(); }, options.duree || 4000);
+  }
+
+  function envoyer(etape) {
+    return fetch("/api/etape", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ cles: [CLE], etape: etape })
+    }).then(function (r) {
+      if (!r.ok) throw new Error("le serveur a répondu " + r.status);
+      return r.json();
+    });
+  }
+
+  /* La date d'etape est reecrite par le serveur au moment du deplacement. On ne
+     l'a pas ici, et on n'en invente pas une : elle disparait jusqu'au prochain
+     chargement plutot que d'afficher une date fausse. */
+  function marquer(etape, libelle, teinte) {
+    var pastille = $("#etat-pastille");
+    if (pastille) pastille.className = "pastille-etape pastille-etape--" + teinte;
+    var mot = $("#etat-libelle");
+    if (mot) mot.textContent = libelle;
+    var quand = $("#etat-quand");
+    if (quand) quand.hidden = true;
+    var bandeau = $("#bandeau-etat");
+    if (bandeau) {
+      bandeau.classList.toggle("bandeau--terre", etape === "refusee");
+      bandeau.classList.toggle("bandeau--avocat", etape !== "refusee");
+    }
+    $$("#deplacer-panneau .menu__item").forEach(function (item) {
+      var soi = item.dataset.etape === etape;
+      item.classList.toggle("menu__item--ici", soi);
+      var ici = $(".menu__ici", item);
+      if (ici) ici.hidden = !soi;
+    });
+  }
+
+  /* L'etape de depart se lit dans le menu lui-meme : c'est la seule copie de
+     l'etat, et « Annuler » a besoin de son libelle et de sa teinte pour remettre
+     l'en-tete exactement comme il etait. Une candidature deja refusee n'a pas de
+     ligne « ici » : on ne propose alors pas d'annulation plutot que d'en
+     proposer une qui ne saurait pas ou revenir. */
+  var courante = $("#deplacer-panneau .menu__item--ici");
+  var etapeActuelle = courante
+    ? { etape: courante.dataset.etape, libelle: courante.dataset.libelle,
+        teinte: courante.dataset.teinte }
+    : { etape: null };
+
+  function bouger(etape, libelle, teinte) {
+    var avant = etapeActuelle;
+    envoyer(etape).then(function () {
+      etapeActuelle = { etape: etape, libelle: libelle, teinte: teinte };
+      marquer(etape, libelle, teinte);
+      signal(NOM + " → " + libelle, {
+        duree: 10000,
+        action: avant.etape ? "Annuler" : null,
+        surAction: function () {
+          envoyer(avant.etape).then(function () {
+            etapeActuelle = avant;
+            marquer(avant.etape, avant.libelle, avant.teinte);
+          }).catch(function (e) {
+            signal("Annulation impossible — " + e.message, { echec: true });
+          });
+        }
+      });
+    }).catch(function (e) {
+      signal("Déplacement refusé — " + e.message + ". Tes données sont intactes.", { echec: true });
+    });
+  }
+
+  /* Le menu sort du panneau avant d'etre mesure, comme sur le tableau. */
+  var bouton = $("#deplacer"), panneau = $("#deplacer-panneau");
+  var socle = panneau ? panneau.parentNode : null;
+  var ouvert = false;
+
+  function fermer() {
+    if (!ouvert) return;
+    ouvert = false;
+    panneau.hidden = true;
+    panneau.style.left = panneau.style.top = "";
+    socle.appendChild(panneau);
+    bouton.setAttribute("aria-expanded", "false");
+  }
+
+  function ouvrir() {
+    document.body.appendChild(panneau);
+    panneau.hidden = false;
+    var r = bouton.getBoundingClientRect();
+    var h = panneau.offsetHeight, l = panneau.offsetWidth;
+    var vers = (r.top - h - 8 < 8) ? "bas" : "haut";
+    panneau.dataset.vers = vers;
+    panneau.style.left = Math.max(12, Math.min(r.right - l, window.innerWidth - l - 12)) + "px";
+    panneau.style.top = (vers === "bas" ? r.bottom + 8 : r.top - h - 8) + "px";
+    bouton.setAttribute("aria-expanded", "true");
+    ouvert = true;
+    if (!SOBRE) {
+      panneau.animate(
+        [{ opacity: 0, transform: "translateY(" + (vers === "bas" ? "-8px" : "8px") + ") scale(.96)" },
+         { opacity: 1, transform: "translateY(0) scale(1)" }],
+        { duration: 220, easing: "cubic-bezier(.2,1.32,.3,1)" });
+    }
+    var premier = $(".menu__item", panneau);
+    if (premier) premier.focus();
+  }
+
+  if (bouton && panneau) {
+    bouton.addEventListener("click", function (ev) {
+      ev.stopPropagation();
+      if (ouvert) fermer(); else ouvrir();
+    });
+    panneau.addEventListener("click", function (ev) { ev.stopPropagation(); });
+
+    $$(".menu__item", panneau).forEach(function (item) {
+      item.addEventListener("click", function () {
+        var etape = item.dataset.etape;
+        fermer();
+        bouton.focus();
+        if (etapeActuelle.etape === etape) return;
+        bouger(etape, item.dataset.libelle, item.dataset.teinte);
+      });
+    });
+
+    panneau.addEventListener("keydown", function (ev) {
+      var items = $$(".menu__item", panneau);
+      var i = items.indexOf(document.activeElement);
+      if (ev.key === "ArrowDown") { ev.preventDefault(); items[(i + 1) % items.length].focus(); }
+      if (ev.key === "ArrowUp") { ev.preventDefault(); items[(i - 1 + items.length) % items.length].focus(); }
+      if (ev.key === "Escape") { ev.preventDefault(); fermer(); bouton.focus(); }
+      if (ev.key === "Tab") fermer();
+    });
+
+    document.addEventListener("click", fermer);
+    window.addEventListener("resize", fermer);
+    document.addEventListener("scroll", fermer, true);
+    document.addEventListener("keydown", function (ev) {
+      if (ev.key === "Escape" && ouvert) { bouton.focus(); fermer(); }
+    });
+  }
+
+  var refuser = $("#refuser");
+  if (refuser) {
+    refuser.addEventListener("click", function () {
+      bouger(refuser.dataset.etape, refuser.dataset.libelle, refuser.dataset.teinte);
+    });
+  }
+
+  /* Copier. Sans presse-papiers (contexte non securise, permission refusee),
+     on le dit et on renvoie a la selection manuelle — pas de succes muet. */
+  $$("[data-copier]").forEach(function (b) {
+    b.addEventListener("click", function () {
+      var source = $(b.dataset.copier);
+      if (!source) return;
+      var rate = function () {
+        signal("Copie impossible — sélectionne le texte et copie-le à la main.", { echec: true });
+      };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(source.textContent.trim())
+          .then(function () { signal(b.dataset.fait); }, rate);
+      } else { rate(); }
+    });
+  });
+})();
+</script>
+{% endblock %}

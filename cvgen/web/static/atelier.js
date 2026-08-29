@@ -357,7 +357,13 @@
         document.removeEventListener("pointermove", surMouvement);
         document.removeEventListener("pointerup", surFin);
         document.removeEventListener("pointercancel", surFin);
+        var glisse = !!vol;
         finVol(e);
+        // Un clic sur le titre, sans glisser, ouvre le debrief. Ce n'est pas un
+        // <a> : un lien empecherait de saisir la carte par son titre.
+        if (!glisse && ev.target.closest(".carte__titre")) {
+          window.location.href = "/debrief/" + encodeURIComponent(carte.dataset.cle);
+        }
       }
       document.addEventListener("pointermove", surMouvement);
       document.addEventListener("pointerup", surFin);
