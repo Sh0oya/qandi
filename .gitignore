@@ -1,0 +1,12 @@
+.env
+.cvgen_token
+out/
+profile/corpus.txt
+profile/sources/
+__pycache__/
+*.pyc
+
+# Donnees personnelles : le profil porte le nom, les experiences, les chiffres
+# verifies et les lacunes connues. Il ne doit jamais partir avec le depot.
+profile/profile.json
+profile/profile.json.*

@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <title>cvgen</title>
+  <style>
+    body { font: 14px/1.5 system-ui, sans-serif; max-width: 480px; margin: 32px auto; padding: 0 16px; }
+    h1 { font-size: 18px; margin-bottom: 4px; }
+    p.hint { color: #555; margin-top: 0; }
+    label { display: block; margin-top: 16px; font-weight: 600; }
+    input { width: 100%; padding: 8px; font: inherit; border: 1px solid #bbb; border-radius: 4px; }
+    button { margin-top: 20px; padding: 8px 14px; font: inherit; cursor: pointer; }
+    #status { margin-top: 16px; padding: 10px; border-radius: 4px; display: none; white-space: pre-wrap; }
+    .ok { background: #dcfce7; color: #14532d; display: block !important; }
+    .ko { background: #fee2e2; color: #7f1d1d; display: block !important; }
+  </style>
+</head>
+<body>
+  <h1>cvgen capture</h1>
+  <p class="hint">Le token s'affiche au lancement de <code>python -m cvgen serve</code>, ou avec <code>python -m cvgen token</code>.</p>
+
+  <label for="port">Port du serveur local</label>
+  <input id="port" type="number" min="1" max="65535" value="8765">
+
+  <label for="token">Token</label>
+  <input id="token" type="text" autocomplete="off" spellcheck="false" placeholder="colle le token ici">
+
+  <button id="save">Enregistrer et tester</button>
+  <div id="status"></div>
+
+  <script src="options.js"></script>
+</body>
+</html>

@@ -1,0 +1,90 @@
+"""Configuration centralisee. Tout se lit dans .env a la racine du projet."""
+from __future__ import annotations
+
+import os
+import secrets
+from dataclasses import dataclass
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+ROOT = Path(__file__).resolve().parent.parent
+PROFILE_DIR = ROOT / "profile"
+SOURCES_DIR = PROFILE_DIR / "sources"
+PROFILE_JSON = PROFILE_DIR / "profile.json"
+CORPUS_TXT = PROFILE_DIR / "corpus.txt"
+OUT_DIR = ROOT / "out"
+TOKEN_FILE = ROOT / ".cvgen_token"
+
+load_dotenv(ROOT / ".env")
+
+
+def _int(name: str, default: int) -> int:
+    raw = os.getenv(name)
+    try:
+        return int(raw) if raw else default
+    except ValueError:
+        return default
+
+
+@dataclass
+class Config:
+    engine: str
+    model: str
+    port: int
+    token: str
+    smtp_host: str
+    smtp_port: int
+    smtp_user: str
+    smtp_password: str
+    mail_to: str
+    mail_enabled: bool
+    api_key: str
+    oauth_token: str
+    vault: str
+
+    @property
+    def mail_ready(self) -> bool:
+        return bool(self.smtp_user and self.smtp_password and self.mail_to)
+
+    @property
+    def mail_missing(self) -> str:
+        absent = [
+            name for name, value in (
+                ("SMTP_USER", self.smtp_user),
+                ("SMTP_APP_PASSWORD", self.smtp_password),
+                ("MAIL_TO", self.mail_to),
+            ) if not value
+        ]
+        return ", ".join(absent)
+
+
+def _load_or_create_token() -> str:
+    from_env = os.getenv("CVGEN_TOKEN", "").strip()
+    if from_env:
+        return from_env
+    if TOKEN_FILE.exists():
+        existing = TOKEN_FILE.read_text(encoding="utf-8").strip()
+        if existing:
+            return existing
+    token = secrets.token_urlsafe(24)
+    TOKEN_FILE.write_text(token, encoding="utf-8")
+    return token
+
+
+def load_config() -> Config:
+    return Config(
+        engine=os.getenv("CVGEN_ENGINE", "cli").strip().lower(),
+        model=os.getenv("CVGEN_MODEL", "sonnet").strip(),
+        port=_int("CVGEN_PORT", 8765),
+        token=_load_or_create_token(),
+        smtp_host=os.getenv("SMTP_HOST", "smtp.gmail.com").strip(),
+        smtp_port=_int("SMTP_PORT", 587),
+        smtp_user=os.getenv("SMTP_USER", "").strip(),
+        smtp_password=os.getenv("SMTP_APP_PASSWORD", "").replace(" ", "").strip(),
+        mail_to=os.getenv("MAIL_TO", "").strip(),
+        mail_enabled=os.getenv("CVGEN_MAIL", "1").strip() not in ("0", "false", "no"),
+        api_key=os.getenv("ANTHROPIC_API_KEY", "").strip(),
+        oauth_token=os.getenv("CLAUDE_CODE_OAUTH_TOKEN", "").strip(),
+        vault=os.getenv("OBSIDIAN_VAULT", "").strip().strip('"'),
+    )

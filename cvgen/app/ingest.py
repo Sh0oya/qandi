@@ -1,0 +1,125 @@
+"""Extraction one-shot des anciens CV vers un corpus texte unique.
+
+Le profil de Mathieu est petit et stable : une quinzaine de documents qui ne bougent
+quasiment jamais. Monter un index vectoriel pour ca serait de l'ingenierie decorative.
+On extrait une fois, on relit le fichier a chaque offre, on l'envoie en entier.
+
+A relancer uniquement quand un document source change.
+"""
+from __future__ import annotations
+
+import re
+import zipfile
+from pathlib import Path
+
+from cvgen.settings import CORPUS_TXT, SOURCES_DIR
+from cvgen.core.text import clean_scrape
+
+MAX_CHARS_PER_DOC = 9000
+MAX_CORPUS_CHARS = 120000
+
+
+def _from_pdf(path: Path) -> str:
+    from pypdf import PdfReader
+
+    reader = PdfReader(str(path))
+    return "\n".join((page.extract_text() or "") for page in reader.pages)
+
+
+def _from_zip(path: Path) -> str:
+    """Certains 'PDF' exportes sont en realite des archives ZIP contenant du texte."""
+    chunks: list[str] = []
+    with zipfile.ZipFile(path) as archive:
+        for name in archive.namelist():
+            if name.lower().endswith((".txt", ".md")):
+                chunks.append(archive.read(name).decode("utf-8", errors="replace"))
+    return "\n".join(chunks)
+
+
+def extract(path: Path) -> tuple[str, str | None]:
+    """Rend (texte, erreur). L'un des deux est toujours vide."""
+    try:
+        text = _from_pdf(path)
+        if text.strip():
+            return text, None
+    except Exception as exc:  # noqa: BLE001 - on veut le message, quel qu'il soit
+        pdf_error = str(exc).splitlines()[0]
+    else:
+        pdf_error = "aucune couche texte extraite"
+
+    if zipfile.is_zipfile(path):
+        try:
+            text = _from_zip(path)
+            if text.strip():
+                return text, None
+        except Exception as exc:  # noqa: BLE001
+            return "", f"{path.name} : lecture ZIP impossible ({str(exc).splitlines()[0]})"
+
+    return "", f"{path.name} : {pdf_error}"
+
+
+def _normalise(text: str) -> str:
+    text = clean_scrape(text, max_chars=MAX_CHARS_PER_DOC)
+    # Les extractions de PDF coupent souvent les mots en fin de ligne.
+    text = re.sub(r"(\w)-\n(\w)", r"\1\2", text)
+    return text.strip()
+
+
+def build(verbose: bool = True) -> dict:
+    SOURCES_DIR.mkdir(parents=True, exist_ok=True)
+    documents = sorted(
+        p for p in SOURCES_DIR.iterdir()
+        if p.is_file() and p.suffix.lower() in (".pdf", ".txt", ".md")
+    )
+    if not documents:
+        raise FileNotFoundError(
+            f"aucun document dans {SOURCES_DIR}\n"
+            "Copie tes anciens CV (PDF) dans ce dossier, puis relance l'ingestion."
+        )
+
+    parts: list[str] = []
+    problems: list[str] = []
+    seen: set[str] = set()
+
+    for path in documents:
+        if path.suffix.lower() in (".txt", ".md"):
+            text, error = path.read_text(encoding="utf-8", errors="replace"), None
+        else:
+            text, error = extract(path)
+        if error:
+            problems.append(error)
+            continue
+        text = _normalise(text)
+        if not text:
+            problems.append(f"{path.name} : texte vide apres nettoyage")
+            continue
+        fingerprint = re.sub(r"\W+", "", text.lower())[:600]
+        if fingerprint in seen:
+            problems.append(f"{path.name} : doublon d'un document deja ingere, ignore")
+            continue
+        seen.add(fingerprint)
+        parts.append(f"--- DOCUMENT : {path.name} ---\n{text}")
+        if verbose:
+            print(f"  ok   {path.name} ({len(text)} caracteres)")
+
+    if not parts:
+        raise RuntimeError(
+            "aucun document exploitable.\n" + "\n".join(problems)
+        )
+
+    corpus = "\n\n".join(parts)
+    truncated = False
+    if len(corpus) > MAX_CORPUS_CHARS:
+        corpus = corpus[:MAX_CORPUS_CHARS] + "\n[...corpus tronque...]"
+        truncated = True
+
+    CORPUS_TXT.parent.mkdir(parents=True, exist_ok=True)
+    CORPUS_TXT.write_text(corpus, encoding="utf-8")
+
+    return {
+        "documents": len(parts),
+        "ignored": problems,
+        "chars": len(corpus),
+        "truncated": truncated,
+        "path": CORPUS_TXT,
+    }
