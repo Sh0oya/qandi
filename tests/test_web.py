@@ -237,6 +237,72 @@ class Interface(unittest.TestCase):
         self.assertIn("https://x.test/3",
                       [a["libelle"] for a in file.instantane()["attente"]])
 
+    def test_un_jeton_non_ascii_rend_401_et_pas_500(self):
+        """compare_digest refuse un str non-ASCII et leve TypeError. La valeur
+        comparee venant de la requete, « ?token=é » faisait sortir le TypeError
+        de la dependance : 500 la ou un 401 etait du, declenchable en boucle par
+        n'importe quelle page tierce. Et le code de statut devenait un oracle —
+        500 disait « non ASCII », 401 disait « ASCII mais faux »."""
+        for source in ("url", "cookie", "entete"):
+            with self.subTest(source=source):
+                if source == "url":
+                    r = self.client.get("/suivre", params={"token": "café"})
+                elif source == "cookie":
+                    # En-tete Cookie brut : ni httpx ni un navigateur n'encodent
+                    # un accent dans un cookie, mais un client hostile n'a pas
+                    # cette politesse.
+                    r = self.client.get(
+                        "/suivre",
+                        headers={"Cookie": "qandi_token=café".encode("latin-1")})
+                else:
+                    r = self.client.get(
+                        "/suivre",
+                        headers={"X-Qandi-Jeton": "café".encode("latin-1")})
+                self.assertEqual(r.status_code, 401, r.text)
+
+    def test_le_bon_jeton_passe_par_les_trois_sources(self):
+        for appel in (
+            lambda: self.client.get("/suivre", params={"token": self.jeton}),
+            lambda: self.client.get("/suivre", cookies={"qandi_token": self.jeton}),
+            lambda: self.client.get("/suivre", headers={"X-Qandi-Jeton": self.jeton}),
+        ):
+            self.assertEqual(appel().status_code, 200)
+
+    # ------------------------------------------------- la liaison de l'extension
+
+    def test_la_cle_ne_se_donne_qu_a_une_meme_origine(self):
+        """Un cookie ignore le port, et samesite raisonne en SITE : 127.0.0.1:3000
+        et 127.0.0.1:8766 sont le meme site. N'importe quel autre outil local
+        pouvait donc poster ici avec le cookie attache. Sec-Fetch-Site vaut
+        « same-origin » port compris, et une page ne peut pas le falsifier."""
+        for entete, attendu in (({}, 403),
+                                ({"Sec-Fetch-Site": "same-site"}, 403),
+                                ({"Sec-Fetch-Site": "cross-site"}, 403),
+                                ({"Sec-Fetch-Site": "same-origin"}, 200)):
+            with self.subTest(entete=entete):
+                r = self.client.post("/api/extension/cle",
+                                     params={"token": self.jeton}, headers=entete)
+                self.assertEqual(r.status_code, attendu)
+
+    def test_la_cle_reste_derriere_le_jeton(self):
+        r = self.client.post("/api/extension/cle",
+                             headers={"Sec-Fetch-Site": "same-origin"})
+        self.assertEqual(r.status_code, 401)
+
+    def test_un_navigateur_sans_jeton_lit_une_phrase_pas_du_json(self):
+        """Les trois boutons « Ouvrir Qandi » de l'extension tombaient sur
+        {"detail":"jeton invalide"} affiche brut."""
+        r = self.client.get("/suivre", headers={"accept": "text/html"})
+        self.assertEqual(r.status_code, 401)
+        self.assertIn("text/html", r.headers["content-type"])
+        self.assertIn("clé", r.text)
+        self.assertNotIn(self.jeton, r.text)
+
+    def test_un_client_json_garde_son_json(self):
+        r = self.client.get("/api/etat")
+        self.assertEqual(r.status_code, 401)
+        self.assertEqual(r.json()["detail"], "jeton invalide")
+
 
 if __name__ == "__main__":
     unittest.main()

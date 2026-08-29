@@ -11,7 +11,7 @@
  * chaine de caracteres finit toujours par diverger de sa feuille de style.
  */
 
-import { decider } from "./garde.js";
+import { BLOQUES, decider, domaineBloque } from "./garde.js";
 import { PROVENANCE, lirePage } from "./lecture.js";
 
 const $ = (s) => document.querySelector(s);
@@ -32,6 +32,11 @@ function montrer(etat, note) {
   popup.dataset.etat = etat;
   $(".tete__titre").textContent = TITRE[etat] || "";
   $(".tete__note").textContent = note || "";
+
+  // display:none detruit le focus sans le reposer : au clavier, la touche
+  // suivante partait dans le vide. On le remet sur l'action de la vue montree.
+  const action = document.querySelector(`.vue--${etat} .btn:not([disabled])`);
+  if (action) action.focus({ preventScroll: true });
 }
 
 /**
@@ -102,7 +107,11 @@ function peindreOffre() {
 
   // Le bouton dit ce qui va se passer. Sur une capture douteuse il le dit
   // autrement, parce que ce n'est pas le meme geste.
-  $("[data-capturer]").textContent =
+  // Il a pu etre desactive par un envoi precedent ; « Relire la page » doit le
+  // rendre au repos, sinon il reste grise pour toujours.
+  const capturer = $("[data-capturer]");
+  capturer.disabled = false;
+  capturer.textContent =
     lu.provenance === "page" ? "Capturer quand même" : "Capturer cette offre";
   $("[data-raccourci]").textContent =
     lu.provenance === "page"
@@ -113,6 +122,21 @@ function peindreOffre() {
 }
 
 async function lire() {
+  // ON NE REUTILISE PAS LE VERDICT DE L'OUVERTURE. Il portait sur l'URL figee au
+  // moment ou la fenetre s'est ouverte ; « Relire la page » peut etre clique
+  // plusieurs minutes plus tard, et l'onglet a pu naviguer entre-temps. Sans ce
+  // rappel, ce bouton injectait sur LinkedIn.
+  const { cle } = await chrome.storage.local.get({ cle: "" });
+  let frais;
+  try {
+    frais = await chrome.tabs.get(onglet.id);
+  } catch (e) {
+    montrer("impossible", "");
+    return;
+  }
+  const verdict = decider(frais.url || "", cle);
+  if (verdict.etat !== "lire") { appliquer(verdict); return; }
+
   montrer("lecture", "");
   let injecte;
   try {
@@ -122,6 +146,7 @@ async function lire() {
     [injecte] = await chrome.scripting.executeScript({
       target: { tabId: onglet.id },
       func: lirePage,
+      args: [BLOQUES],
     });
   } catch (erreur) {
     montrer("impossible", "");
@@ -130,7 +155,17 @@ async function lire() {
     return;
   }
   lu = injecte && injecte.result;
-  if (!lu) { montrer("impossible", ""); return; }
+  if (!lu) {
+    // null = la page s'est refusee elle-meme depuis l'interieur. Le cas se
+    // produit quand l'onglet a navigue vers un domaine bloque entre le verdict
+    // et l'injection.
+    // On relit l'onglet plutot que de deviner : si la navigation tardive est
+    // bien la cause, l'URL le dit maintenant.
+    const apres = await chrome.tabs.get(onglet.id).catch(() => frais);
+    const tardif = domaineBloque((apres && apres.url) || "");
+    appliquer(tardif ? { etat: "bloque", domaine: tardif } : { etat: "impossible" });
+    return;
+  }
 
   if (lu.texte.trim().length < 200) {
     montrer("courte", `${nombre(lu.texte.trim().length)} signes`);
@@ -155,13 +190,18 @@ function cabler() {
   });
 
   $("[data-reessayer]").addEventListener("click", async (ev) => {
-    ev.currentTarget.disabled = true;
-    ev.currentTarget.textContent = "Nouvel essai…";
+    // ev.currentTarget vaut null des qu'on a franchi un await : le navigateur le
+    // remet a zero a la fin de la propagation. On garde l'element AVANT.
+    const bouton = ev.currentTarget;
+    bouton.disabled = true;
+    bouton.textContent = "Nouvel essai…";
     const bilan = await chrome.runtime.sendMessage({ quoi: "drainer" }).catch(() => null);
-    if (bilan && bilan.envoyees) montrer("envoyee", `${bilan.envoyees} repartie(s)`);
-    else {
-      ev.currentTarget.disabled = false;
-      ev.currentTarget.textContent = "Réessayer";
+    if (bilan && bilan.envoyees) {
+      montrer("envoyee", `${bilan.envoyees} repartie(s)`);
+      $("[data-carte]").hidden = true;
+    } else {
+      bouton.disabled = false;
+      bouton.textContent = "Réessayer";
     }
   });
 
@@ -178,7 +218,13 @@ function cabler() {
 function appliquer(etat) {
   if (!etat) return;
   if (etat.etat === "envoyee") {
-    montrer("envoyee", etat.rang ? `${etat.rang}ᵉ dans la file` : "");
+    // Une reprise de file n'a aucune offre a montrer : la carte resterait vide,
+    // avec un titre et une entreprise absents.
+    const reprise = Boolean(etat.reprise);
+    $("[data-carte]").hidden = reprise;
+    montrer("envoyee", reprise
+      ? `${etat.reprise} repartie(s)`
+      : (etat.rang ? `${etat.rang}ᵉ dans la file` : ""));
     return;
   }
   if (etat.etat === "courte") {

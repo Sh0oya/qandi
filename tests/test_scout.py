@@ -112,7 +112,12 @@ class LienLinkedIn(unittest.TestCase):
         from cvgen.app.watch import ScoutError, from_url
 
         for url in ("https://www.linkedin.com/jobs/view/123456789",
-                    "https://fr.linkedin.com/jobs/view/abc-123456789"):
+                    "https://fr.linkedin.com/jobs/view/abc-123456789",
+                    # Les trois formes qui passaient : le test portait sur
+                    # netloc, qui conserve le port et le userinfo.
+                    "https://linkedin.com:443/jobs/view/1",
+                    "https://user@linkedin.com/jobs/view/1",
+                    "https://linkedin.com./jobs/view/1"):
             with self.subTest(url=url):
                 with self.assertRaises(ScoutError) as ctx:
                     from_url(url)

@@ -19,11 +19,34 @@
  */
 
 /**
- * @returns {Promise<{url: string, titre: string, texte: string,
+ * @param {string[]} bloques  les domaines refuses, passes par executeScript.
+ *   Ils ne sont pas ecrits ici : garde.js en reste la seule definition, et
+ *   `args` les fait traverser la frontiere que `import` ne peut pas franchir.
+ *
+ * @returns {Promise<null|{url: string, titre: string, texte: string,
  *                    provenance: "jsonld"|"selecteur"|"page",
  *                    entreprise: string, poste: string, lieu: string}>}
+ *   null si la page est refusee — voir le premier bloc.
  */
-export async function lirePage() {
+export async function lirePage(bloques) {
+  // LE DERNIER MOT SUR LE DOMAINE SE DIT ICI, ET NULLE PART AILLEURS.
+  //
+  // L'appelant a teste l'URL de l'onglet, mais entre son test et cette
+  // execution il y a plusieurs await : la page a pu naviguer. Ici, location est
+  // la verite AU MOMENT DE LIRE. Le test est donc refait a l'interieur de
+  // l'enclos, avant la premiere ligne de DOM touchee, et on rend null.
+  {
+    // Meme regle qu'au dehors : une offre vit sur http ou https. Un document
+    // blob: ou data: n'a pas d'hote a tester, donc il ne peut pas etre refuse
+    // par le nom — il l'est par le schema.
+    if (!/^https?:$/i.test(location.protocol)) return null;
+
+    let hote = String(location.hostname || "").toLowerCase();
+    if (hote.endsWith(".")) hote = hote.slice(0, -1);
+    const refuse = (bloques || []).find((d) => hote === d || hote.endsWith("." + d));
+    if (refuse) return null;
+  }
+
   const dormir = (ms) => new Promise((r) => setTimeout(r, ms));
   const DEPLIER = /voir plus|afficher plus|lire la suite|see more|show more|read more|view more/i;
   const MAX = 40000;

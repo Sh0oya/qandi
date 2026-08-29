@@ -18,7 +18,7 @@
  * d'un chemin vivant : il est retire, pas commente.
  */
 
-import { decider } from "./garde.js";
+import { BLOQUES, decider, domaineBloque } from "./garde.js";
 import { lirePage } from "./lecture.js";
 
 const DEFAUTS = { port: 8766, cle: "" };
@@ -123,6 +123,12 @@ async function envoyer(charge, port, cle) {
   });
   if (!reponse.ok) {
     let motif = `le serveur a répondu ${reponse.status}`;
+    if (reponse.status === 401 || reponse.status === 403) {
+      const refus = new Error("la clé n’est plus acceptée par Qandi");
+      refus.refuse = true;
+      refus.cle = true;      // ce n'est pas la charge qui est en cause
+      throw refus;
+    }
     try {
       const corps = await reponse.json();
       if (corps && corps.detail) motif = corps.detail;
@@ -139,6 +145,18 @@ async function envoyer(charge, port, cle) {
  * cet etat que le popup affiche.
  */
 export async function capturer(charge, tabId) {
+  // LA DERNIERE PORTE AVANT LE RESEAU. capturer() ne regardait pas charge.url :
+  // tout ce qui atteignait le worker partait. Une charge lue avant une
+  // navigation, ou fabriquee par un chemin qu'on n'a pas prevu, doit mourir ici
+  // et pas au serveur.
+  const refuse = domaineBloque(charge && charge.url);
+  if (refuse) {
+    const etat = { etat: "bloque", domaine: refuse };
+    await dire(etat);
+    badge("STOP", TEINTE.refus, tabId);
+    return etat;
+  }
+
   const { port, cle } = await reglages();
   if (!cle) {
     await dire({ etat: "absent" });
@@ -160,6 +178,14 @@ export async function capturer(charge, tabId) {
     badge(String(issue.en_file || 1), TEINTE.avance, tabId);
     return etat;
   } catch (erreur) {
+    if (erreur.cle) {
+      // « Trop peu de texte » etait le message affiche pour une cle refusee :
+      // l'utilisateur cherchait le defaut du cote de la page.
+      const etat = { etat: "absent", motif: erreur.message };
+      await dire(etat);
+      badge("!", TEINTE.attente, tabId);
+      return etat;
+    }
     if (erreur.refuse) {
       const etat = { etat: "courte", motif: erreur.message };
       await dire(etat);
@@ -207,6 +233,9 @@ export async function drainer() {
   for (const id of index) {
     const { [id]: charge } = await chrome.storage.local.get(id);
     if (!charge) { await retirer(id); continue; }
+    // Une charge bloquee ne doit pas etre retentee toutes les trente secondes
+    // jusqu'a la fin des temps : on la jette.
+    if (domaineBloque(charge.url)) { await retirer(id); continue; }
     try {
       await envoyer(charge, port, cle);
       await retirer(id);
@@ -220,6 +249,10 @@ export async function drainer() {
 
   const { [INDEX]: reste = [] } = await chrome.storage.local.get(INDEX);
   if (!reste.length) await chrome.alarms.clear(ALARME);
+  // Un rechargement de l'extension perd les alarmes. Sans cette ligne, une file
+  // non vide au reveil n'etait drainee qu'une fois, puis plus jamais toute
+  // seule : l'utilisateur devait rouvrir la fenetre et cliquer.
+  else await planifierDrainage();
   if (envoyees) {
     await dire({ etat: "envoyee", reprise: envoyees });
     badge(String(envoyees), TEINTE.avance);
@@ -261,6 +294,7 @@ export async function capturerVite() {
     const [injecte] = await chrome.scripting.executeScript({
       target: { tabId: onglet.id },
       func: lirePage,
+      args: [BLOQUES],
     });
     lu = injecte && injecte.result;
   } catch (erreur) {
@@ -268,7 +302,13 @@ export async function capturerVite() {
     badge("KO", TEINTE.attente, onglet.id);
     return;
   }
-  if (lu) await capturer(lu, onglet.id);
+  // null = la page s'est refusee depuis l'interieur, apres une navigation.
+  if (!lu) {
+    await dire({ etat: "bloque", domaine: domaineBloque(onglet.url || "") || "ce site" });
+    badge("STOP", TEINTE.refus, onglet.id);
+    return;
+  }
+  await capturer(lu, onglet.id);
 }
 
 // ================================================================ les prises

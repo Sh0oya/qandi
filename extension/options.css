@@ -26,10 +26,10 @@ body.reglages {
 
 .marque {
   margin: 0;
-  font: 700 12px/1 var(--sans);
-  letter-spacing: .18em; text-transform: uppercase; color: var(--encre-3);
+  font: 700 var(--t-xs)/1 var(--sans);
+  letter-spacing: .18em; text-transform: uppercase; color: var(--encre-2);
 }
-.marque i { font-style: normal; color: var(--avocat-f); }
+.marque i { font-style: normal; color: var(--avocat-fonce); }
 
 .entete h1 {
   margin: 0;
@@ -67,12 +67,12 @@ body.reglages {
 }
 .etat__signe {
   width: 9px; height: 9px; border-radius: var(--r-bol);
-  background: var(--encre-3);
+  background: var(--encre-2);
 }
 [data-etat-connexion="oui"] { background: color-mix(in oklab, var(--avocat) 24%, transparent); }
-[data-etat-connexion="oui"] .etat__signe { background: var(--avocat-f); }
+[data-etat-connexion="oui"] .etat__signe { background: var(--avocat-fonce); }
 [data-etat-connexion="non"] { background: color-mix(in oklab, var(--moutarde) 26%, transparent); }
-[data-etat-connexion="non"] .etat__signe { background: var(--moutarde-f); }
+[data-etat-connexion="non"] .etat__signe { background: var(--moutarde-fonce); }
 
 .aide { margin: 0; font-size: 13px; line-height: 1.5; color: var(--encre-2); }
 
@@ -92,10 +92,10 @@ input.boite {
   padding: 10px 13px;
   font: 400 14px/1.3 var(--mono);
   color: var(--encre);
-  box-shadow: inset 0 0 0 1.5px var(--filet);
+  box-shadow: inset 0 0 0 1.5px var(--bord);
 }
 input.boite:focus-visible {
-  outline: 2.5px solid var(--turquoise-f); outline-offset: 2px;
+  outline: 2.5px solid var(--turquoise-fonce); outline-offset: 2px;
 }
 
 /* --------------------------------------------------------------- raccourcis */
@@ -109,7 +109,7 @@ input.boite:focus-visible {
 .touches dd { margin: 0; font-size: 13.5px; color: var(--encre-2); }
 
 .chemin {
-  font: 400 12.5px/1 var(--mono);
+  font: 400 var(--t-sm)/1 var(--mono);
   background: var(--creux); padding: 3px 7px; border-radius: 6px;
 }
 
@@ -119,14 +119,14 @@ input.boite:focus-visible {
 .retour {
   position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%);
   max-width: min(520px, calc(100vw - 32px));
-  background: var(--sombre); color: #FFF9EC;
+  background: var(--sombre); color: var(--sur-encre);
   border-radius: var(--r-controle);
   padding: 12px 18px;
   font-size: 13.5px; line-height: 1.45;
   box-shadow: 0 3px 8px rgba(47,50,42,.14), 0 20px 48px rgba(47,50,42,.24);
   animation: monter var(--ressort) both;
 }
-.retour--echec { background: var(--terre-f); }
+.retour--echec { background: var(--terre-fonce); color: var(--sur-teinte); }
 
 @keyframes monter {
   from { opacity: 0; transform: translate(-50%, 10px); }

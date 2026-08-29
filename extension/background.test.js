@@ -6,7 +6,7 @@
  * C'est la piece a decharge de l'extension, et elle se verifie en comptant les
  * appels a executeScript, pas en relisant le code.
  *
- *   node --test extension/
+ *   cd extension && node --test
  */
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -224,4 +224,54 @@ test("ailleurs, le raccourci lit puis envoie", async () => {
 
   assert.equal(espion.injections.length, 1);
   assert.equal(espion.requetes.length, 1);
+});
+
+test("une cle refusee se dit comme telle, pas comme un texte trop court", async () => {
+  reinitialiser();
+  espion.reponse = { ok: false, statut: 401, corps: { detail: "jeton invalide" } };
+  const etat = await capturer(CHARGE, 7);
+
+  // « Trop peu de texte » envoyait chercher le defaut du cote de la page.
+  assert.equal(etat.etat, "absent");
+  assert.equal(espion.magasin.get("file"), undefined);
+});
+
+test("une file qui reste pleine se redonne une alarme", async () => {
+  reinitialiser();
+  espion.reponse = { reseau: true };
+  await capturer(CHARGE, 7);
+
+  // Un rechargement de l'extension perd les alarmes : on les recree au reveil.
+  espion.alarmes.clear();
+  const bilan = await drainer();
+
+  assert.equal(bilan.restantes, 1);
+  assert.ok(espion.alarmes.has("drainer"), "sinon la file ne repart plus jamais seule");
+});
+
+test("capturer() refuse une charge venue d'un domaine bloque", async () => {
+  reinitialiser();
+  // Le cas se produit quand l'onglet a navigue entre la lecture et l'envoi.
+  const etat = await capturer({ ...CHARGE, url: "https://www.linkedin.com/jobs/view/1" }, 7);
+
+  assert.equal(etat.etat, "bloque");
+  assert.equal(espion.requetes.length, 0, "c'est la derniere porte avant le reseau");
+});
+
+test("drainer() jette une charge bloquee au lieu de la reposter sans fin", async () => {
+  reinitialiser();
+  espion.reponse = { reseau: true };
+  await capturer(CHARGE, 7);
+  // On maquille la charge gardee : elle vient d'un domaine desormais refuse.
+  const [id] = espion.magasin.get("file");
+  espion.magasin.set(id, { ...CHARGE, url: "https://fr.linkedin.com/jobs/view/2" });
+
+  espion.reponse = { ok: true, statut: 200, corps: { id: 3, en_file: 1 } };
+  // La mise en file a deja tente un envoi : on compte le DELTA du drainage.
+  const avant = espion.requetes.length;
+  const bilan = await drainer();
+
+  assert.equal(bilan.envoyees, 0);
+  assert.equal(bilan.restantes, 0, "elle est jetee, pas retentee toutes les 30 s");
+  assert.equal(espion.requetes.length - avant, 0, "le drainage n'a rien emis");
 });

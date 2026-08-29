@@ -49,6 +49,15 @@ export function domaineBloque(url) {
   return BLOQUES.find((d) => hote === d || hote.endsWith("." + d)) || "";
 }
 
+/** Le schema d'une URL, ou "" si elle n'est pas analysable. */
+function protocoleDe(url) {
+  try {
+    return new URL(url).protocol;
+  } catch (e) {
+    return "";
+  }
+}
+
 /** Les pages du navigateur lui-meme, ou il n'y a rien a lire. */
 export function pageInterne(url) {
   return /^(chrome|edge|about|chrome-extension|devtools|view-source):/i.test(url || "");
@@ -72,6 +81,15 @@ export function pageInterne(url) {
  */
 export function decider(url, cle) {
   if (pageInterne(url)) return { etat: "impossible" };
+
+  // ECHOUER FERME. domaineBloque() rend "" pour tout ce qu'il ne sait pas
+  // analyser, ce qui est le bon defaut pour LUI — une chaine illisible n'est pas
+  // LinkedIn. Mais decider() en tirait « lire », donc une URL a hote opaque
+  // (blob:, filesystem:, data:) partait a l'injection sans qu'aucun domaine
+  // n'ait pu etre teste. Une offre d'emploi est toujours sur http ou https ;
+  // tout le reste n'a rien a nous dire.
+  if (!/^https?:$/i.test(protocoleDe(url))) return { etat: "impossible" };
+
   const bloque = domaineBloque(url);
   if (bloque) return { etat: "bloque", domaine: bloque };
   if (!cle) return { etat: "absent" };

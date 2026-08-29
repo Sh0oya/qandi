@@ -5,7 +5,7 @@
  * ou deplace le test de la cle avant celui du domaine, ces tests doivent tomber.
  * C'est leur unique raison d'exister.
  *
- *   node --test extension/
+ *   cd extension && node --test
  */
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -76,5 +76,18 @@ test("une page du navigateur passe avant tout, meme LinkedIn", () => {
 test("l'ordre complet, cas par cas", () => {
   assert.equal(decider("https://x.test/offre", "").etat, "absent");
   assert.equal(decider("https://x.test/offre", "cle").etat, "lire");
-  assert.equal(decider("", "cle").etat, "lire");   // URL inconnue : on tente
+  assert.equal(decider("http://127.0.0.1:8766/", "cle").etat, "lire");
+});
+
+test("tout ce qui n'est pas http(s) echoue FERME", () => {
+  // domaineBloque() rend "" pour une URL a hote opaque, ce qui est juste pour
+  // lui — ce n'est pas LinkedIn. Mais decider() en tirait « lire », donc on
+  // injectait sans qu'aucun domaine n'ait pu etre teste. Une offre d'emploi vit
+  // toujours sur http ou https.
+  for (const url of ["", "pas-une-url", "blob:https://www.linkedin.com/abc",
+                     "data:text/html,<h1>x</h1>", "file:///C:/offre.html",
+                     "filesystem:https://x.test/temporary/o.html",
+                     "javascript:void(0)", "ftp://x.test/offre"]) {
+    assert.equal(decider(url, "cle").etat, "impossible", url);
+  }
 });

@@ -225,7 +225,15 @@ def from_url(url: str) -> Offer:
     # (User Agreement 8.2, qui nomme les extensions de navigateur). On ne lit donc
     # rien depuis le serveur, et on renvoie vers le geste manuel, qui lui n'actionne
     # aucun moyen automatise et reste hors de portee de la clause.
-    if re.search(r"(^|\.)linkedin\.com$", urllib.parse.urlparse(url).netloc.lower()):
+    # SUR hostname, PAS SUR netloc. netloc conserve le port et le userinfo, ce
+    # qui laissait passer trois formes : « linkedin.com:443 » (le port colle au
+    # domaine et l'ancre de fin ne matche plus), « user@linkedin.com » (le
+    # caractere precedent est @, que (^|\.) refuse), et « linkedin.com. » sous sa
+    # forme pleinement qualifiee. Trois contournements pour un refus qui est la
+    # piece a decharge du produit. Le garde de l'extension, lui, les traitait
+    # deja : les deux se ressemblent maintenant.
+    hote = (urllib.parse.urlparse(url).hostname or "").lower().rstrip(".")
+    if hote == "linkedin.com" or hote.endswith(".linkedin.com"):
         raise ScoutError(
             "LinkedIn n'autorise pas la lecture automatisee de ses pages. Ouvre "
             "l'offre, selectionne le texte (Ctrl+A puis Ctrl+C) et colle-le dans "

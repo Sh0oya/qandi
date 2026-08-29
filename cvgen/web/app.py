@@ -27,7 +27,8 @@ from datetime import datetime
 from pathlib import Path
 
 from fastapi import Cookie, Depends, FastAPI, Header, HTTPException, Query, Request
-from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.responses import (FileResponse, HTMLResponse, JSONResponse,
+                               RedirectResponse)
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
@@ -41,6 +42,34 @@ from cvgen.web.file import demarrer_le_worker, file
 ICI = Path(__file__).resolve().parent
 COOKIE = "qandi_token"
 ENTETE = "X-Qandi-Jeton"
+
+# La page que voit un navigateur arrive sans jeton. Ecrite en dur et sans
+# dependance : elle doit s'afficher meme si les gabarits ou le statique sont
+# casses, puisque c'est justement la page des cas ou quelque chose ne va pas.
+REFUS_HTML = """<!doctype html><html lang=fr><meta charset=utf-8>
+<title>Qandi</title>
+<style>
+ body{margin:0;min-height:100vh;display:grid;place-items:center;
+      background:#f4f0e2;color:#2f322a;
+      font:400 16px/1.6 'Hanken Grotesk','Segoe UI',system-ui,sans-serif}
+ main{max-width:34rem;padding:2rem}
+ p.marque{font:700 12px/1 sans-serif;letter-spacing:.18em;text-transform:uppercase;
+      color:rgba(47,50,42,.70);margin:0 0 1rem}
+ p.marque i{font-style:normal;color:#456135}
+ h1{font:400 2rem/1.15 Newsreader,Georgia,serif;margin:0 0 .75rem}
+ p{margin:0 0 1rem;color:rgba(47,50,42,.70)}
+ code{font:400 .85em ui-monospace,Consolas,monospace;background:#ece7d5;
+      padding:.15em .45em;border-radius:6px;color:#2f322a}
+</style>
+<main>
+ <p class=marque>Qand<i>i</i></p>
+ <h1>Cette page demande une clé</h1>
+ <p>Qandi n'accepte que les requêtes portant sa clé. Elle s'affiche au démarrage
+ du serveur, dans la fenêtre où tu as lancé <code>cvgen.bat</code>, et se
+ retrouve avec <code>python -m cvgen token</code>.</p>
+ <p>Elle n'est volontairement pas remise dans ce lien : elle finirait dans
+ l'historique du navigateur à chaque navigation.</p>
+</main>"""
 
 # Au-dela de ce delai, une candidature postulee remonte dans « A faire ». Le
 # seuil vivait en dur dans le JavaScript de l'ancienne interface, sans reglage.
@@ -125,13 +154,38 @@ def jeton_ok(
 
     La comparaison passe par compare_digest : sur un secret compare avec !=, le
     temps de reponse fuit le nombre de caracteres devines.
+
+    SUR DES OCTETS, ET PAS SUR DES CHAINES. compare_digest refuse un str
+    contenant du non-ASCII et leve TypeError. Comme la valeur comparee vient de
+    la requete, `?token=é` faisait sortir un TypeError de la dependance, donc un
+    500 la ou un 401 etait du — et n'importe quelle page tierce pouvait le
+    declencher en boucle par une simple navigation. Pire, le code de statut
+    devenait un oracle : 500 disait « non ASCII », 401 disait « ASCII mais
+    faux », ce qui rendait a l'attaquant l'information que la comparaison en
+    temps constant venait de lui refuser.
     """
     fourni = token or biscuit or entete
     if not config.token or not fourni:
         raise HTTPException(status_code=401, detail="jeton invalide")
-    if not secrets.compare_digest(fourni, config.token):
+    attendu = config.token.encode("utf-8", "surrogatepass")
+    recu = fourni.encode("utf-8", "surrogatepass")
+    if not secrets.compare_digest(recu, attendu):
         raise HTTPException(status_code=401, detail="jeton invalide")
     return config.token
+
+
+@app.exception_handler(401)
+def refus_lisible(request: Request, exc: HTTPException):
+    """Un navigateur qui arrive sans jeton doit lire une phrase, pas du JSON.
+
+    L'ancien serveur avait une page pour ca ; elle a disparu dans la bascule, et
+    les trois boutons « Ouvrir Qandi » de l'extension tombaient donc sur
+    {"detail":"jeton invalide"} affiche brut. Le jeton n'est pas remis dans le
+    lien : il s'affiche au demarrage du serveur, c'est la qu'on va le chercher.
+    """
+    if "text/html" not in (request.headers.get("accept") or ""):
+        return JSONResponse({"detail": exc.detail}, status_code=401)
+    return HTMLResponse(REFUS_HTML, status_code=401)
 
 
 def page(request: Request, gabarit: str, **contexte):
@@ -331,16 +385,25 @@ def etat_file(jeton: str = Depends(jeton_ok)):
 
 
 @app.post("/api/extension/cle")
-def cle_extension(jeton: str = Depends(jeton_ok)):
+def cle_extension(
+    site: str | None = Header(default=None, alias="Sec-Fetch-Site"),
+    jeton: str = Depends(jeton_ok),
+):
     """Remet la cle a l'extension, depuis un onglet Qandi deja ouvert.
 
     Sans elle il n'existe aucun chemin : /reglages masque volontairement le
     jeton — cet onglet finit ouvert pendant un partage d'ecran — donc la seule
     facon de le donner a l'extension etait de le recopier depuis un terminal.
 
-    En POST et pas en GET : le cookie est en samesite="lax", ce qui laisse
-    passer une navigation de premier niveau mais bloque un POST venu d'un autre
-    site. La methode fait ici office de protection CSRF.
+    LE POST NE SUFFIT PAS, ET SAMESITE NON PLUS. Un cookie ignore le port :
+    qandi_token part vers TOUT serveur ecoutant sur 127.0.0.1, et samesite
+    raisonne en SITE et non en origine — 127.0.0.1:3000 et 127.0.0.1:8766 sont
+    le meme site. N'importe quelle page servie par un autre outil local (un
+    serveur de developpement, un carnet de notes) pouvait donc poster ici avec
+    le cookie attache. Sec-Fetch-Site vaut « same-origin » uniquement si
+    l'origine coincide port compris ; le navigateur le pose lui-meme et une page
+    ne peut pas le falsifier. Un client non navigateur ne l'envoie pas du tout,
+    et n'a rien a faire ici.
 
     CE QUE CETTE ROUTE COUTE, ET QU'IL FAUDRA PAYER AU PASSAGE EN SAAS. Elle
     transforme un cookie httponly — qu'un script de la page ne peut pas lire —
@@ -349,6 +412,9 @@ def cle_extension(jeton: str = Depends(jeton_ok)):
     sera plus des qu'il y aura des comptes : il faudra alors delivrer une cle
     D'EXTENSION distincte, revocable seule, et non le jeton de session.
     """
+    if site != "same-origin":
+        raise HTTPException(status_code=403,
+                            detail="cette clé ne se demande que depuis Qandi")
     return {"cle": config.token}
 
 

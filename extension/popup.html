@@ -66,9 +66,13 @@
 
     <!-- ----------------------------------------------------------- envoyee -->
     <section class="vue vue--envoyee" aria-live="polite">
-      <span class="source"><span class="rond" data-rond-2>··</span> <span data-source-2></span></span>
-      <h1 class="offre__titre" data-titre-2></h1>
-      <p class="offre__meta" data-meta-2></p>
+      <!-- Masquee quand la vue est atteinte par une reprise de file : il n'y a
+           alors aucune offre a montrer, et la carte resterait vide. -->
+      <div class="carte-envoyee" data-carte>
+        <span class="source"><span class="rond" data-rond-2>··</span> <span data-source-2></span></span>
+        <h1 class="offre__titre" data-titre-2></h1>
+        <p class="offre__meta" data-meta-2></p>
+      </div>
       <button class="btn btn--calme" type="button" data-ouvrir>Ouvrir Qandi</button>
       <p class="sous">Le CV s’écrit là-bas. Tu peux fermer cet onglet.</p>
     </section>

@@ -14,21 +14,46 @@
    derriere Hanken Grotesk — qui sont presents sur toutes les machines visees.
    ========================================================================== */
 
+/* Les valeurs sont recopiees de cvgen/web/static/atelier.css A L'IDENTIQUE, noms
+   compris. Elles divergeaient : j'avais raccourci « -fonce » en « -f », invente
+   un --encre-3 que la source interdit en toutes lettres, et laisse tomber
+   --bord. Deux feuilles qu'on ne peut pas comparer ligne a ligne divergent
+   ensuite sans que personne ne le voie. */
 :root {
-  /* Les quatre teintes portent chacune un sens, ici comme dans l'application. */
-  --avocat:       #8FAE74;   --avocat-f:    #456135;   /* ce qui avance     */
-  --turquoise:    #6BB3AD;   --turquoise-f: #316F6A;   /* ce qui travaille  */
-  --moutarde:     #E0B15E;   --moutarde-f:  #8A6220;   /* ce qui attend     */
-  --terre:        #C98A6D;   --terre-f:     #94583F;   /* ce qui est refuse */
+  /* --- le fond, l'encre, et rien entre les deux --- */
+  --papier:  #f4f0e2;
+  --carte:   #fdfaf0;
+  --creux:   #ece7d5;
+  --filet:   #e5e0cd;   /* decoratif seulement, jamais une frontiere de controle */
+  --bord:    #8a8674;   /* 3.2 sur papier : le contour de ce qui se touche */
+  --encre:   #2f322a;                    /* 11.4 */
+  --encre-2: rgba(47, 50, 42, .70);      /* 4.7 — il n'y a pas de troisieme gris */
+  --sombre:  #2e372c;
 
-  --papier:  #F4F0E2;
-  --carte:   #FDFAF0;
-  --creux:   #ECE7D5;
-  --encre:   #2F322A;
-  --encre-2: rgba(47, 50, 42, .70);
-  --encre-3: rgba(47, 50, 42, .48);
-  --filet:   rgba(47, 50, 42, .13);
-  --sombre:  #2E372C;
+  --avocat:    #8fae74;  --avocat-fonce:    #456135;  --avocat-pale:    #e6eddc;
+  --turquoise: #6bb3ad;  --turquoise-fonce: #316f6a;  --turquoise-pale: #dfeeeb;
+  --moutarde:  #e0b15e;  --moutarde-fonce:  #8a6220;  --moutarde-pale:  #f7e9cd;
+  --terre:     #c98a6d;  --terre-fonce:     #94583f;  --terre-pale:     #f4e2d8;
+
+  /* DEUX AVANT-PLANS, PARCE QU'IL Y A DEUX SORTES DE FOND PLEIN.
+     --sur-encre se pose sur --sombre, qui reste sombre dans les deux themes.
+     --sur-teinte se pose sur une teinte « -fonce », qui s'ECLAIRCIT le soir :
+     y laisser du creme donnait 1,57:1 sur le bouton du refus LinkedIn, seule
+     action de cette vue. La couleur du texte etait ecrite en dur, donc elle ne
+     pouvait pas suivre le theme. */
+  --sur-encre:  #fdfaf0;
+  --sur-teinte: #fdfaf0;
+
+  /* Georgia derriere Newsreader : c'est deja le repli declare par atelier.css.
+     Un popup ne peut pas attendre une police distante — il vit une seconde et
+     demie, et hors ligne il ne l'aurait jamais. */
+  --serif: Georgia, 'Times New Roman', serif;
+  --sans:  'Segoe UI', system-ui, -apple-system, Helvetica, Arial, sans-serif;
+  --mono:  ui-monospace, 'Cascadia Mono', Consolas, 'Courier New', monospace;
+
+  /* Rien ne descend sous 11.5 px. La regle vient d'un vrai defaut : les libelles
+     qui portaient le sens etaient a 9.5 px, dans la couleur la plus faible. */
+  --t-xs: 11.5px;  --t-sm: 13px;  --t-base: 15px;  --t-lg: 21px;
 
   --r-controle: 13px 15px 12px 14px / 14px 12px 15px 13px;
   --r-carte:    18px 22px 16px 20px / 20px 16px 22px 18px;
@@ -37,31 +62,28 @@
   --calme:   220ms cubic-bezier(.22, .61, .36, 1);
   --ressort: 420ms cubic-bezier(.2, 1.32, .3, 1);
 
-  --serif: Georgia, "Times New Roman", serif;
-  --sans:  system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --mono:  ui-monospace, "Cascadia Mono", Consolas, monospace;
-
   --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3'/%3E%3CfeColorMatrix values='0 0 0 0 .18 0 0 0 0 .19 0 0 0 0 .16 0 0 0 .04 0'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23g)'/%3E%3C/svg%3E");
 }
 
-/* Une extension n'a pas de bascule de theme : il n'y a que la preference du
-   systeme. On redefinit les jetons, jamais les composants. */
-@media (prefers-color-scheme: dark) {
-  :root {
-    --avocat: #A6C48C; --avocat-f: #C9DEB6;
-    --turquoise: #85C9C3; --turquoise-f: #AEE0DB;
-    --moutarde: #E8C480; --moutarde-f: #F2D9A6;
-    --terre: #D9A187; --terre-f: #EDC0AC;
+/* Le soir : les teintes s'eclaircissent, les roles ne bougent pas.
+   PAS DE @media prefers-color-scheme, VOLONTAIREMENT. atelier.css ecrit que « la
+   preference systeme est volontairement ignoree » et garde le clair par defaut.
+   Une extension qui suivrait le systeme serait sombre pendant que l'application
+   reste claire : deux surfaces du meme produit qui cessent de se ressembler. Le
+   bloc existe pour que la bascule, le jour ou elle arrive, trouve les deux
+   feuilles d'accord. */
+[data-theme="sombre"] {
+  --papier: #191d18;  --carte: #232821;  --creux: #1e231d;
+  --filet:  #2b342a;  --bord:  #737771;
+  --encre:  #eae5d6;  --encre-2: rgba(234, 229, 214, .74);  --sombre: #12150f;
 
-    --papier:  #23281F;
-    --carte:   #2C3228;
-    --creux:   #1D2119;
-    --encre:   #ECE7D5;
-    --encre-2: rgba(236, 231, 213, .72);
-    --encre-3: rgba(236, 231, 213, .50);
-    --filet:   rgba(236, 231, 213, .15);
-    --sombre:  #151913;
-  }
+  --avocat:    #a7c48c;  --avocat-fonce:    #a7c48c;  --avocat-pale:    #2a3324;
+  --turquoise: #7fc4be;  --turquoise-fonce: #7fc4be;  --turquoise-pale: #1f302e;
+  --moutarde:  #eecb8e;  --moutarde-fonce:  #eecb8e;  --moutarde-pale:  #33291a;
+  --terre:     #dfa98a;  --terre-fonce:     #dfa98a;  --terre-pale:     #33231b;
+
+  --sur-encre:  #eae5d6;   /* --sombre reste sombre : il faut du clair */
+  --sur-teinte: #12150f;   /* les « fonce » sont devenus clairs : il faut de l'encre */
 }
 
 * { box-sizing: border-box; }
@@ -99,12 +121,12 @@ body {
 }
 .tete__signe {
   width: 8px; height: 8px; border-radius: var(--r-bol);
-  background: var(--encre-3); flex: none;
+  background: var(--encre-2); flex: none;
 }
 .tete__titre { font: 600 13px/1 var(--sans); letter-spacing: .01em; }
 .tete__note {
   margin-left: auto;
-  font: 400 11px/1 var(--mono); color: var(--encre-3);
+  font: 400 var(--t-xs)/1 var(--mono); color: var(--encre-2);
   font-variant-numeric: tabular-nums;
 }
 
@@ -118,16 +140,16 @@ body {
 .popup[data-etat="panne"]      .tete { background: color-mix(in oklab, var(--terre) 26%, var(--creux)); }
 
 .popup[data-etat="offre"]   .tete__signe,
-.popup[data-etat="envoyee"] .tete__signe { background: var(--avocat-f); }
+.popup[data-etat="envoyee"] .tete__signe { background: var(--avocat-fonce); }
 .popup[data-etat="lecture"] .tete__signe,
-.popup[data-etat="absent"]  .tete__signe { background: var(--turquoise-f); }
+.popup[data-etat="absent"]  .tete__signe { background: var(--turquoise-fonce); }
 .popup[data-etat="courte"]     .tete__signe,
-.popup[data-etat="impossible"] .tete__signe { background: var(--moutarde-f); }
-.popup[data-etat="bloque"]  .tete__signe { background: var(--terre-f); }
+.popup[data-etat="impossible"] .tete__signe { background: var(--moutarde-fonce); }
+.popup[data-etat="bloque"]  .tete__signe { background: var(--terre-fonce); }
 /* La panne respire, elle ne clignote pas : un clignotement presse, une
    respiration attend. C'est une attente. */
 .popup[data-etat="panne"] .tete__signe {
-  background: var(--terre-f);
+  background: var(--terre-fonce);
   animation: souffler 2.8s ease-in-out infinite;
 }
 @keyframes souffler {
@@ -160,13 +182,13 @@ body {
 
 .source {
   display: inline-flex; align-items: center; gap: 7px;
-  font: 500 10.5px/1 var(--mono);
+  font: 500 var(--t-xs)/1 var(--mono);
   letter-spacing: .1em; text-transform: uppercase; color: var(--encre-2);
 }
 .rond {
   display: grid; place-items: center; flex: none;
-  width: 22px; height: 22px; border-radius: var(--r-bol);
-  font: 700 9px/1 var(--sans); letter-spacing: .02em;
+  width: 26px; height: 26px; border-radius: var(--r-bol);
+  font: 700 var(--t-xs)/1 var(--sans); letter-spacing: .02em;
   color: var(--encre); background: var(--creux);
 }
 
@@ -186,15 +208,18 @@ body {
   overflow: hidden;
 }
 
+.carte-envoyee { display: flex; flex-direction: column; gap: 8px; }
+.carte-envoyee[hidden] { display: none; }
+
 .dit { margin: 0; font-size: 13px; line-height: 1.5; color: var(--encre-2); }
 .dit b { color: var(--encre); font-weight: 600; }
 
 .sous {
   margin: 0; text-align: center;
-  font-size: 11.5px; color: var(--encre-3);
+  font-size: 11.5px; color: var(--encre-2);
 }
 kbd {
-  font: 500 10.5px/1 var(--mono);
+  font: 500 var(--t-xs)/1 var(--mono);
   background: var(--creux); padding: 3px 6px; border-radius: 5px;
   color: var(--encre-2);
 }
@@ -213,14 +238,14 @@ kbd {
 .provenance--tiede { background: color-mix(in oklab, var(--moutarde) 24%, transparent); }
 
 .provenance__signe {
-  flex: none; width: 18px; height: 18px; margin-top: 1px;
+  flex: none; width: 21px; height: 21px; margin-top: 0;
   border-radius: var(--r-bol); display: grid; place-items: center;
-  font: 700 10px/1 var(--sans); color: var(--carte);
-  background: var(--encre-3);
+  font: 700 var(--t-xs)/1 var(--sans); color: var(--carte);
+  background: var(--encre-2);
 }
-.provenance--sur   .provenance__signe { background: var(--avocat-f); }
-.provenance--tiede .provenance__signe { background: var(--moutarde-f); }
-.provenance__signe--terre { background: var(--terre-f); }
+.provenance--sur   .provenance__signe { background: var(--avocat-fonce); }
+.provenance--tiede .provenance__signe { background: var(--moutarde-fonce); }
+.provenance__signe--terre { background: var(--terre-fonce); }
 
 /* ------------------------------------------------------------- le geste */
 
@@ -242,21 +267,21 @@ kbd {
   padding: 11px 16px;
   border-radius: var(--r-controle);
   font: 600 14px/1.2 var(--sans);
-  color: #FFF9EC; background: var(--sombre);
+  color: var(--sur-encre); background: var(--sombre);
   cursor: pointer;
   transition: transform var(--ressort), box-shadow var(--calme), opacity var(--calme);
 }
 .btn:hover  { transform: translateY(-1.5px); box-shadow: 0 4px 14px rgba(47,50,42,.14); }
 .btn:active { transform: translateY(0) scale(.985); }
-.btn:focus-visible { outline: 2.5px solid var(--turquoise-f); outline-offset: 2px; }
+.btn:focus-visible { outline: 2.5px solid var(--turquoise-fonce); outline-offset: 2px; }
 .btn[disabled] { opacity: .55; cursor: default; transform: none; box-shadow: none; }
 
-.btn--terre { background: var(--terre-f); }
+.btn--terre { background: var(--terre-fonce); color: var(--sur-teinte); }
 .btn--calme {
   background: transparent; color: var(--encre-2);
-  box-shadow: inset 0 0 0 1.5px var(--filet);
+  box-shadow: inset 0 0 0 1.5px var(--bord);
 }
-.btn--calme:hover { color: var(--encre); box-shadow: inset 0 0 0 1.5px var(--filet); }
+.btn--calme:hover { color: var(--encre); box-shadow: inset 0 0 0 1.5px var(--bord); }
 
 /* ================================================================ la lecture
 
