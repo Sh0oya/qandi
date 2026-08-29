@@ -274,7 +274,17 @@ kbd {
 .btn:hover  { transform: translateY(-1.5px); box-shadow: 0 4px 14px rgba(47,50,42,.14); }
 .btn:active { transform: translateY(0) scale(.985); }
 .btn:focus-visible { outline: 2.5px solid var(--turquoise-fonce); outline-offset: 2px; }
-.btn[disabled] { opacity: .55; cursor: default; transform: none; box-shadow: none; }
+/* Un bouton occupe reste LISIBLE : « Envoi… » est ce que l'utilisateur regarde
+   pendant l'attente. Une opacite de .55 le faisait tomber a 2,16:1 — le seul
+   texte qui compte a ce moment-la devenait le moins lisible de la fenetre.
+   On change de teinte plutot que de le faire disparaitre. */
+.btn[disabled] {
+  cursor: default; transform: none; box-shadow: none;
+  background: var(--creux); color: var(--encre-2);
+}
+.btn[disabled]:hover { transform: none; box-shadow: none; }
+/* :hover redonnait un aspect actif a un bouton qui ne repond plus. */
+.btn--calme[disabled]:hover { color: var(--encre-2); }
 
 .btn--terre { background: var(--terre-fonce); color: var(--sur-teinte); }
 .btn--calme {
