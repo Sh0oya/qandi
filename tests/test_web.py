@@ -179,6 +179,64 @@ class Interface(unittest.TestCase):
         self.assertEqual(r.status_code, 422)
         self.assertIn("linkedin", r.json()["detail"].lower())
 
+    # ------------------------------------------------------- ce que pousse l'extension
+
+    def _file_vierge(self):
+        """La file est un singleton de module : un test qui empile doit rendre
+        l'objet dans l'etat ou il l'a trouve, sinon le suivant compte faux."""
+        from cvgen.web.file import file
+        avant = (list(file.attente), file.compteur)
+
+        def rendre():
+            with file.verrou:
+                file.attente = avant[0]
+                file.compteur = avant[1]
+            while not file.jobs.empty():
+                file.jobs.get_nowait()
+                file.jobs.task_done()
+
+        self.addCleanup(rendre)
+        return file
+
+    def test_le_jeton_passe_aussi_par_un_entete(self):
+        """Sans cette troisieme voie l'extension ne peut pas s'authentifier du
+        tout : le cookie est en samesite=lax, donc absent d'un POST venu de
+        chrome-extension://, et mettre le secret dans l'URL l'ecrirait dans les
+        journaux a chaque capture."""
+        file = self._file_vierge()
+        r = self.client.post("/api/generer",
+                             headers={"X-Qandi-Jeton": self.jeton},
+                             json={"texte": "o" * 240, "url": "https://x.test/1"})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.json()["en_file"], 1)
+
+    def test_un_entete_faux_est_refuse(self):
+        r = self.client.post("/api/generer",
+                             headers={"X-Qandi-Jeton": "pas-le-bon"},
+                             json={"texte": "o" * 240})
+        self.assertEqual(r.status_code, 401)
+
+    def test_le_titre_de_la_page_remplace_l_url_dans_la_file(self):
+        """La file affichait « https://boards.greenhouse.io/... » la ou
+        l'extension connait « Solutions Engineer, EMEA »."""
+        file = self._file_vierge()
+        self.client.post("/api/generer", params={"token": self.jeton},
+                         json={"texte": "o" * 240, "url": "https://x.test/2",
+                               "titre": "Solutions Engineer, EMEA",
+                               "provenance": "jsonld"})
+        libelles = [a["libelle"] for a in file.instantane()["attente"]]
+        self.assertIn("Solutions Engineer, EMEA", libelles)
+        self.assertNotIn("https://x.test/2", libelles)
+
+    def test_le_collage_sans_titre_garde_l_ancien_comportement(self):
+        """Le collage ne connait pas le titre : la file doit continuer de
+        retomber sur l'URL plutot que d'afficher une ligne vide."""
+        file = self._file_vierge()
+        self.client.post("/api/generer", params={"token": self.jeton},
+                         json={"texte": "o" * 240, "url": "https://x.test/3"})
+        self.assertIn("https://x.test/3",
+                      [a["libelle"] for a in file.instantane()["attente"]])
+
 
 if __name__ == "__main__":
     unittest.main()

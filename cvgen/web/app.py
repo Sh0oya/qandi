@@ -21,11 +21,12 @@ une destination — et l'application ne change plus d'onglet toute seule.
 """
 from __future__ import annotations
 
+import secrets
 from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
 
-from fastapi import Cookie, Depends, FastAPI, HTTPException, Query, Request
+from fastapi import Cookie, Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -39,6 +40,7 @@ from cvgen.web.file import demarrer_le_worker, file
 
 ICI = Path(__file__).resolve().parent
 COOKIE = "qandi_token"
+ENTETE = "X-Qandi-Jeton"
 
 # Au-dela de ce delai, une candidature postulee remonte dans « A faire ». Le
 # seuil vivait en dur dans le JavaScript de l'ancienne interface, sans reglage.
@@ -106,14 +108,28 @@ gabarits.env.filters["jour"] = jour
 def jeton_ok(
     token: str | None = Query(default=None),
     biscuit: str | None = Cookie(default=None, alias=COOKIE),
+    entete: str | None = Header(default=None, alias=ENTETE),
 ) -> str:
     """Le jeton arrive par l'URL la premiere fois, puis par un cookie.
 
     L'ancienne interface le remettait dans chaque lien, ce qui le faisait
     apparaitre dans l'historique du navigateur a chaque navigation.
+
+    LA TROISIEME SOURCE EXISTE POUR L'EXTENSION, ET ELLE N'EST PAS UN CONFORT.
+    Le cookie est pose en samesite="lax" : le navigateur ne l'envoie pas sur une
+    requete POST venue d'une autre origine, et une extension emet depuis
+    chrome-extension://<id>. Le paramètre d'URL marcherait, mais il ecrit le
+    secret dans les journaux du serveur a chaque capture. Restait l'en-tete, que
+    seul du code peut poser — un formulaire d'un site tiers ne le peut pas, ce
+    qui en fait aussi la seule des trois voies qui ne soit pas exposee au CSRF.
+
+    La comparaison passe par compare_digest : sur un secret compare avec !=, le
+    temps de reponse fuit le nombre de caracteres devines.
     """
-    fourni = token or biscuit
-    if not config.token or fourni != config.token:
+    fourni = token or biscuit or entete
+    if not config.token or not fourni:
+        raise HTTPException(status_code=401, detail="jeton invalide")
+    if not secrets.compare_digest(fourni, config.token):
         raise HTTPException(status_code=401, detail="jeton invalide")
     return config.token
 
@@ -283,6 +299,12 @@ class Lien(BaseModel):
 class Texte(BaseModel):
     texte: str
     url: str = ""
+    # Le collage ne connait ni l'un ni l'autre ; l'extension connait les deux.
+    # « titre » evite que la file s'affiche comme une liste d'URL, et
+    # « provenance » dit par ou la page a ete lue (jsonld, selecteur, page) —
+    # trois qualites de capture qui ne se valent pas.
+    titre: str = ""
+    provenance: str = ""
 
 
 @app.post("/api/etape")
@@ -316,7 +338,9 @@ def generer(corps: Texte, jeton: str = Depends(jeton_ok)):
         manque = 200 - len(corps.texte.strip())
         raise HTTPException(status_code=422,
                             detail=f"il manque {manque} caractères sur les 200 nécessaires")
-    ident = file.ajouter({"texte": corps.texte, "url": corps.url, "titre": corps.url})
+    ident = file.ajouter({"texte": corps.texte, "url": corps.url,
+                          "titre": corps.titre or corps.url,
+                          "provenance": corps.provenance})
     return {"id": ident, "en_file": file.instantane()["en_file"]}
 
 
