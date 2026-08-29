@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <title>Qandi</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+
+<!--
+  Les huit etats de l'extension, tous presents dans le document et montres un a
+  un par [data-etat]. Aucun n'est construit en JavaScript : un etat qui n'existe
+  que dans une chaine de caracteres finit toujours par diverger de sa feuille de
+  style, et surtout il echappe a la relecture.
+
+  Aucun gestionnaire en ligne : la CSP des pages d'extension MV3 les refuse, et
+  ils resteraient invisibles a la relecture du code. Tout est cable dans popup.js.
+-->
+<div class="popup" data-etat="lecture">
+
+  <header class="tete">
+    <span class="tete__signe" aria-hidden="true"></span>
+    <b class="tete__titre">Lecture de la page</b>
+    <span class="tete__note"></span>
+  </header>
+
+  <main class="corps">
+
+    <!-- ----------------------------------------------------------- lecture -->
+    <section class="vue vue--lecture" aria-live="polite">
+      <div class="lu">
+        <div class="lignes">
+          <span class="ligne"></span>
+          <span class="ligne"></span>
+          <span class="ligne ligne--court"></span>
+          <span class="ligne ligne--replie"></span>
+          <span class="ligne ligne--replie"></span>
+          <span class="ligne ligne--replie ligne--court"></span>
+        </div>
+      </div>
+      <p class="sous" data-passe>Dépliage des « voir plus »…</p>
+    </section>
+
+    <!-- ------------------------------------------------------------- offre -->
+    <section class="vue vue--offre">
+      <span class="source"><span class="rond" data-rond>··</span> <span data-source></span></span>
+      <h1 class="offre__titre" data-titre></h1>
+      <p class="offre__meta" data-meta></p>
+
+      <!--
+        extractOffer() sait deja par ou elle a lu la page. Les trois voies ne
+        donnent pas la meme proprete de capture, et le dire ici evite un CV
+        redige sur la barre de navigation d'un site.
+      -->
+      <div class="provenance" data-provenance>
+        <span class="provenance__signe" data-provenance-signe aria-hidden="true"></span>
+        <span>
+          <b data-provenance-titre></b>
+          <span data-provenance-dit></span>
+        </span>
+      </div>
+
+      <button class="btn" type="button" data-capturer>Capturer cette offre</button>
+      <p class="sous" data-raccourci></p>
+    </section>
+
+    <!-- ----------------------------------------------------------- envoyee -->
+    <section class="vue vue--envoyee" aria-live="polite">
+      <span class="source"><span class="rond" data-rond-2>··</span> <span data-source-2></span></span>
+      <h1 class="offre__titre" data-titre-2></h1>
+      <p class="offre__meta" data-meta-2></p>
+      <button class="btn btn--calme" type="button" data-ouvrir>Ouvrir Qandi</button>
+      <p class="sous">Le CV s’écrit là-bas. Tu peux fermer cet onglet.</p>
+    </section>
+
+    <!-- ------------------------------------------------------------ bloque -->
+    <!--
+      La vue la plus importante. Le refus est deja dans le code, en amont de
+      executeScript : aucune requete n'est emise, rien n'est lu, pas meme le
+      titre. C'est pourquoi cette vue n'affiche aucune offre — il n'y a rien a
+      afficher, et c'est le sujet.
+    -->
+    <section class="vue vue--bloque">
+      <p class="dit">
+        Les conditions de <b data-domaine>ce site</b> interdisent aux extensions
+        de copier ses pages. Qandi n’y lit rien, jamais — <b>pas même le titre</b>.
+      </p>
+      <div class="geste">
+        <span class="provenance__signe provenance__signe--terre" aria-hidden="true">→</span>
+        <span>Sélectionne le texte de l’offre, <b>Ctrl C</b>, puis colle-le dans
+        Qandi. Le CV est identique.</span>
+      </div>
+      <button class="btn btn--terre" type="button" data-ouvrir-coller>Ouvrir Qandi pour coller</button>
+    </section>
+
+    <!-- ------------------------------------------------------------- panne -->
+    <section class="vue vue--panne">
+      <p class="dit">
+        L’offre est <b>gardée ici</b>. Elle partira dès que la connexion revient
+        — rien n’est perdu.
+      </p>
+      <button class="btn btn--calme" type="button" data-reessayer>Réessayer</button>
+      <p class="sous" data-prochaine></p>
+    </section>
+
+    <!-- ------------------------------------------------------------ courte -->
+    <section class="vue vue--courte">
+      <p class="dit">
+        Il en faut <b>200 au minimum</b> pour écrire un CV qui tienne. La page
+        est peut-être encore en cours de chargement.
+      </p>
+      <button class="btn btn--calme" type="button" data-relire>Relire la page</button>
+      <p class="sous">ou sélectionne le texte à la main et colle-le dans Qandi</p>
+    </section>
+
+    <!-- -------------------------------------------------------- impossible -->
+    <section class="vue vue--impossible">
+      <p class="dit">
+        Cette page appartient au navigateur. Ouvre l’offre dans un onglet normal
+        et recommence.
+      </p>
+      <button class="btn btn--calme" type="button" data-ouvrir-2>Ouvrir Qandi</button>
+    </section>
+
+    <!-- ------------------------------------------------------------ absent -->
+    <section class="vue vue--absent">
+      <p class="dit">
+        Qandi lit l’offre affichée dans ton onglet, dans <b>ta propre session</b>.
+        Le site ne voit qu’une visite ordinaire.
+      </p>
+      <button class="btn" type="button" data-connecter>Connecter à Qandi</button>
+      <p class="sous">Rien n’est lu tant que tu n’as pas cliqué.</p>
+    </section>
+
+  </main>
+</div>
+
+<script type="module" src="popup.js"></script>
+</body>
+</html>

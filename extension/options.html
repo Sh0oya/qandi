@@ -2,32 +2,88 @@
 <html lang="fr">
 <head>
   <meta charset="utf-8">
-  <title>cvgen</title>
-  <style>
-    body { font: 14px/1.5 system-ui, sans-serif; max-width: 480px; margin: 32px auto; padding: 0 16px; }
-    h1 { font-size: 18px; margin-bottom: 4px; }
-    p.hint { color: #555; margin-top: 0; }
-    label { display: block; margin-top: 16px; font-weight: 600; }
-    input { width: 100%; padding: 8px; font: inherit; border: 1px solid #bbb; border-radius: 4px; }
-    button { margin-top: 20px; padding: 8px 14px; font: inherit; cursor: pointer; }
-    #status { margin-top: 16px; padding: 10px; border-radius: 4px; display: none; white-space: pre-wrap; }
-    .ok { background: #dcfce7; color: #14532d; display: block !important; }
-    .ko { background: #fee2e2; color: #7f1d1d; display: block !important; }
-  </style>
+  <title>Qandi Capture — réglages</title>
+  <link rel="stylesheet" href="popup.css">
+  <link rel="stylesheet" href="options.css">
 </head>
-<body>
-  <h1>cvgen capture</h1>
-  <p class="hint">Le token s'affiche au lancement de <code>python -m cvgen serve</code>, ou avec <code>python -m cvgen token</code>.</p>
+<body class="reglages">
 
-  <label for="port">Port du serveur local</label>
-  <input id="port" type="number" min="1" max="65535" value="8765">
+<main class="feuille">
 
-  <label for="token">Token</label>
-  <input id="token" type="text" autocomplete="off" spellcheck="false" placeholder="colle le token ici">
+  <header class="entete">
+    <p class="marque">Qand<i>i</i> · capture</p>
+    <h1>Réglages</h1>
+  </header>
 
-  <button id="save">Enregistrer et tester</button>
-  <div id="status"></div>
+  <!--
+    La page ne demande plus de coller un jeton. Elle va le chercher dans un
+    onglet Qandi deja ouvert, ou l'utilisateur est authentifie par son cookie :
+    le secret ne passe donc jamais par le presse-papier, et il n'a jamais besoin
+    d'etre affiche en clair.
+  -->
+  <section class="bloc">
+    <h2>Connexion</h2>
 
-  <script src="options.js"></script>
+    <div class="etat" data-etat-connexion>
+      <span class="etat__signe" aria-hidden="true"></span>
+      <span data-etat-mot>Pas encore connectée</span>
+    </div>
+
+    <p class="aide" data-aide>
+      Qandi doit tourner sur ta machine. La clé est récupérée depuis l’onglet
+      Qandi, sans passer par le presse-papier.
+    </p>
+
+    <div class="rangee">
+      <button class="btn" type="button" data-connecter>Connecter à Qandi</button>
+      <button class="btn btn--calme" type="button" data-oublier hidden>Déconnecter</button>
+    </div>
+  </section>
+
+  <section class="bloc">
+    <h2>Serveur</h2>
+    <div class="champ">
+      <label for="port">Port</label>
+      <input id="port" class="boite" type="number" min="1" max="65535" value="8766">
+      <span class="aide">Qandi écoute sur 8766. L’ancien serveur utilisait 8765.</span>
+    </div>
+  </section>
+
+  <section class="bloc">
+    <h2>Raccourcis</h2>
+    <dl class="touches">
+      <dt><kbd>Ctrl</kbd> <kbd>⇧</kbd> <kbd>Y</kbd></dt>
+      <dd>Ouvrir la fenêtre sur l’offre affichée</dd>
+      <dt><kbd>Ctrl</kbd> <kbd>⇧</kbd> <kbd>U</kbd></dt>
+      <dd>Capturer sans ouvrir la fenêtre</dd>
+    </dl>
+    <p class="aide">
+      Chrome les laisse changer depuis <span class="chemin">chrome://extensions/shortcuts</span>.
+    </p>
+  </section>
+
+  <!--
+    Ce bloc n'est pas une mention legale de politesse : c'est la raison pour
+    laquelle la capture refuse certains sites, et l'utilisateur a le droit de
+    savoir que le risque pese sur SON compte.
+  -->
+  <section class="bloc bloc--terre">
+    <h2>Ce que Qandi ne fera pas</h2>
+    <p class="dit">
+      L’extension ne lit rien sur <b>LinkedIn</b>. Ses conditions interdisent aux
+      extensions de copier ses pages, et la sanction annoncée vise le compte du
+      membre — le tien. Sur ces pages, sélectionne le texte de l’offre et
+      colle-le dans Qandi : le CV est identique.
+    </p>
+    <p class="dit">
+      Ailleurs, Qandi lit <b>la page que tu consultes déjà</b>, dans ta propre
+      session, et seulement quand tu le demandes. Aucune page n’est lue en fond.
+    </p>
+  </section>
+
+  <div class="retour" data-retour hidden role="status"></div>
+</main>
+
+<script type="module" src="options.js"></script>
 </body>
 </html>

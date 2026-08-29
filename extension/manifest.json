@@ -1,24 +1,43 @@
 {
   "manifest_version": 3,
-  "name": "cvgen capture",
-  "version": "1.0.0",
-  "description": "Capture l'offre d'emploi de l'onglet courant et l'envoie au generateur de CV local.",
-  "permissions": ["activeTab", "scripting", "storage"],
+  "name": "Qandi Capture",
+  "version": "2.0.0",
+  "description": "Montre l'offre lue dans l'onglet courant, puis l'envoie a Qandi pour en tirer un CV.",
+
+  "permissions": ["activeTab", "scripting", "storage", "alarms"],
   "host_permissions": ["http://127.0.0.1/*", "http://localhost/*"],
+
   "background": {
-    "service_worker": "background.js"
+    "service_worker": "background.js",
+    "type": "module"
   },
+
   "action": {
-    "default_title": "Generer un CV pour cette offre (Ctrl+Shift+Y)"
+    "default_popup": "popup.html",
+    "default_title": "Qandi — capturer cette offre",
+    "default_icon": {
+      "16": "icones/qandi-16.png",
+      "32": "icones/qandi-32.png"
+    }
   },
+
+  "icons": {
+    "16": "icones/qandi-16.png",
+    "32": "icones/qandi-32.png",
+    "48": "icones/qandi-48.png",
+    "128": "icones/qandi-128.png"
+  },
+
   "options_page": "options.html",
+
   "commands": {
     "_execute_action": {
-      "suggested_key": {
-        "default": "Ctrl+Shift+Y",
-        "mac": "Command+Shift+Y"
-      },
-      "description": "Capturer l'offre affichee"
+      "suggested_key": { "default": "Ctrl+Shift+Y", "mac": "Command+Shift+Y" },
+      "description": "Ouvrir Qandi sur cette offre"
+    },
+    "capturer-vite": {
+      "suggested_key": { "default": "Ctrl+Shift+U", "mac": "Command+Shift+U" },
+      "description": "Capturer sans ouvrir la fenetre"
     }
   }
 }

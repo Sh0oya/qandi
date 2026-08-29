@@ -1,0 +1,301 @@
+/* =============================================================================
+   Qandi Capture — la feuille du popup.
+
+   AUTONOME PAR OBLIGATION. Une page d'extension ne peut pas charger la feuille
+   du serveur : elle vit sur chrome-extension://<id> et le serveur n'est pas
+   toujours la. Les jetons sont donc recopies de cvgen/web/static/atelier.css,
+   pas importes. Quand une teinte bouge la-bas, elle bouge ici — c'est le prix
+   assume de l'autonomie, et il est ecrit pour qu'on s'en souvienne.
+
+   AUCUNE POLICE DISTANTE. atelier.css tire Newsreader, Hanken Grotesk et DM
+   Mono de Google Fonts. Un popup vit une seconde et demie : il ne peut pas
+   attendre le reseau, et hors ligne il ne l'aurait jamais. On prend donc les
+   replis deja declares la-bas — Georgia derriere Newsreader, la police systeme
+   derriere Hanken Grotesk — qui sont presents sur toutes les machines visees.
+   ========================================================================== */
+
+:root {
+  /* Les quatre teintes portent chacune un sens, ici comme dans l'application. */
+  --avocat:       #8FAE74;   --avocat-f:    #456135;   /* ce qui avance     */
+  --turquoise:    #6BB3AD;   --turquoise-f: #316F6A;   /* ce qui travaille  */
+  --moutarde:     #E0B15E;   --moutarde-f:  #8A6220;   /* ce qui attend     */
+  --terre:        #C98A6D;   --terre-f:     #94583F;   /* ce qui est refuse */
+
+  --papier:  #F4F0E2;
+  --carte:   #FDFAF0;
+  --creux:   #ECE7D5;
+  --encre:   #2F322A;
+  --encre-2: rgba(47, 50, 42, .70);
+  --encre-3: rgba(47, 50, 42, .48);
+  --filet:   rgba(47, 50, 42, .13);
+  --sombre:  #2E372C;
+
+  --r-controle: 13px 15px 12px 14px / 14px 12px 15px 13px;
+  --r-carte:    18px 22px 16px 20px / 20px 16px 22px 18px;
+  --r-bol:      52% 48% 46% 54% / 46% 54% 48% 52%;
+
+  --calme:   220ms cubic-bezier(.22, .61, .36, 1);
+  --ressort: 420ms cubic-bezier(.2, 1.32, .3, 1);
+
+  --serif: Georgia, "Times New Roman", serif;
+  --sans:  system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --mono:  ui-monospace, "Cascadia Mono", Consolas, monospace;
+
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3'/%3E%3CfeColorMatrix values='0 0 0 0 .18 0 0 0 0 .19 0 0 0 0 .16 0 0 0 .04 0'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23g)'/%3E%3C/svg%3E");
+}
+
+/* Une extension n'a pas de bascule de theme : il n'y a que la preference du
+   systeme. On redefinit les jetons, jamais les composants. */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --avocat: #A6C48C; --avocat-f: #C9DEB6;
+    --turquoise: #85C9C3; --turquoise-f: #AEE0DB;
+    --moutarde: #E8C480; --moutarde-f: #F2D9A6;
+    --terre: #D9A187; --terre-f: #EDC0AC;
+
+    --papier:  #23281F;
+    --carte:   #2C3228;
+    --creux:   #1D2119;
+    --encre:   #ECE7D5;
+    --encre-2: rgba(236, 231, 213, .72);
+    --encre-3: rgba(236, 231, 213, .50);
+    --filet:   rgba(236, 231, 213, .15);
+    --sombre:  #151913;
+  }
+}
+
+* { box-sizing: border-box; }
+
+/* Chrome dimensionne le popup sur son contenu, plafonne a 800 x 600. La largeur
+   doit etre posee : sans elle, la fenetre se retracte a la ligne la plus courte
+   et change de taille a chaque changement d'etat. */
+body {
+  width: 360px;
+  margin: 0;
+  background-color: var(--carte);
+  background-image: var(--grain);
+  color: var(--encre);
+  font: 400 14px/1.55 var(--sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* --------------------------------------------------------------- l'en-tete */
+
+.tete {
+  display: flex; align-items: center; gap: 9px;
+  padding: 13px 16px 12px;
+  background: var(--creux);
+  transition: background var(--calme);
+}
+.tete__signe {
+  width: 8px; height: 8px; border-radius: var(--r-bol);
+  background: var(--encre-3); flex: none;
+}
+.tete__titre { font: 600 13px/1 var(--sans); letter-spacing: .01em; }
+.tete__note {
+  margin-left: auto;
+  font: 400 11px/1 var(--mono); color: var(--encre-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.popup[data-etat="offre"]      .tete { background: color-mix(in oklab, var(--avocat) 24%, var(--creux)); }
+.popup[data-etat="envoyee"]    .tete { background: color-mix(in oklab, var(--avocat) 24%, var(--creux)); }
+.popup[data-etat="lecture"]    .tete { background: color-mix(in oklab, var(--turquoise) 24%, var(--creux)); }
+.popup[data-etat="absent"]     .tete { background: color-mix(in oklab, var(--turquoise) 24%, var(--creux)); }
+.popup[data-etat="courte"]     .tete { background: color-mix(in oklab, var(--moutarde) 26%, var(--creux)); }
+.popup[data-etat="impossible"] .tete { background: color-mix(in oklab, var(--moutarde) 26%, var(--creux)); }
+.popup[data-etat="bloque"]     .tete { background: color-mix(in oklab, var(--terre) 26%, var(--creux)); }
+.popup[data-etat="panne"]      .tete { background: color-mix(in oklab, var(--terre) 26%, var(--creux)); }
+
+.popup[data-etat="offre"]   .tete__signe,
+.popup[data-etat="envoyee"] .tete__signe { background: var(--avocat-f); }
+.popup[data-etat="lecture"] .tete__signe,
+.popup[data-etat="absent"]  .tete__signe { background: var(--turquoise-f); }
+.popup[data-etat="courte"]     .tete__signe,
+.popup[data-etat="impossible"] .tete__signe { background: var(--moutarde-f); }
+.popup[data-etat="bloque"]  .tete__signe { background: var(--terre-f); }
+/* La panne respire, elle ne clignote pas : un clignotement presse, une
+   respiration attend. C'est une attente. */
+.popup[data-etat="panne"] .tete__signe {
+  background: var(--terre-f);
+  animation: souffler 2.8s ease-in-out infinite;
+}
+@keyframes souffler {
+  0%, 100% { opacity: .35; transform: scale(.85); }
+  50%      { opacity: 1;   transform: scale(1); }
+}
+
+/* ------------------------------------------------------------- les vues */
+
+.corps { padding: 16px; }
+
+.vue { display: none; flex-direction: column; gap: 13px; }
+.popup[data-etat="lecture"]    .vue--lecture,
+.popup[data-etat="offre"]      .vue--offre,
+.popup[data-etat="envoyee"]    .vue--envoyee,
+.popup[data-etat="bloque"]     .vue--bloque,
+.popup[data-etat="panne"]      .vue--panne,
+.popup[data-etat="courte"]     .vue--courte,
+.popup[data-etat="impossible"] .vue--impossible,
+.popup[data-etat="absent"]     .vue--absent { display: flex; }
+
+/* Ce qui arrive se pose : le ressort, jamais un fondu seul. */
+.vue { animation: poser var(--ressort) both; }
+@keyframes poser {
+  from { opacity: 0; transform: translateY(6px) scale(.985); }
+  to   { opacity: 1; transform: none; }
+}
+
+/* ------------------------------------------------------------- l'offre */
+
+.source {
+  display: inline-flex; align-items: center; gap: 7px;
+  font: 500 10.5px/1 var(--mono);
+  letter-spacing: .1em; text-transform: uppercase; color: var(--encre-2);
+}
+.rond {
+  display: grid; place-items: center; flex: none;
+  width: 22px; height: 22px; border-radius: var(--r-bol);
+  font: 700 9px/1 var(--sans); letter-spacing: .02em;
+  color: var(--encre); background: var(--creux);
+}
+
+.offre__titre {
+  margin: 0;
+  font: 400 20px/1.24 var(--serif); letter-spacing: -.01em;
+  text-wrap: balance;
+}
+.offre__meta {
+  margin: 0; font-size: 12.5px; color: var(--encre-2);
+}
+
+.dit { margin: 0; font-size: 13px; line-height: 1.5; color: var(--encre-2); }
+.dit b { color: var(--encre); font-weight: 600; }
+
+.sous {
+  margin: 0; text-align: center;
+  font-size: 11.5px; color: var(--encre-3);
+}
+kbd {
+  font: 500 10.5px/1 var(--mono);
+  background: var(--creux); padding: 3px 6px; border-radius: 5px;
+  color: var(--encre-2);
+}
+
+/* ----------------------------------------------------------- provenance */
+
+.provenance {
+  display: flex; gap: 10px; align-items: flex-start;
+  border-radius: var(--r-controle);
+  padding: 10px 12px;
+  font-size: 12.5px; line-height: 1.45;
+}
+.provenance b { display: block; font-weight: 600; }
+.provenance span span { color: var(--encre-2); }
+.provenance--sur   { background: color-mix(in oklab, var(--avocat) 20%, transparent); }
+.provenance--tiede { background: color-mix(in oklab, var(--moutarde) 24%, transparent); }
+
+.provenance__signe {
+  flex: none; width: 18px; height: 18px; margin-top: 1px;
+  border-radius: var(--r-bol); display: grid; place-items: center;
+  font: 700 10px/1 var(--sans); color: var(--carte);
+  background: var(--encre-3);
+}
+.provenance--sur   .provenance__signe { background: var(--avocat-f); }
+.provenance--tiede .provenance__signe { background: var(--moutarde-f); }
+.provenance__signe--terre { background: var(--terre-f); }
+
+/* ------------------------------------------------------------- le geste */
+
+/* Ce qui remplace le bouton sur un site bloque. Il ne tremble pas : une
+   secousse dit « tu t'es trompe », et l'utilisateur n'a rien fait de mal. */
+.geste {
+  display: flex; gap: 9px; align-items: flex-start;
+  border-radius: var(--r-controle);
+  padding: 11px 13px;
+  background: color-mix(in oklab, var(--terre) 22%, transparent);
+  font-size: 12.5px; line-height: 1.4;
+}
+.geste b { font-weight: 600; }
+
+/* ------------------------------------------------------------ les boutons */
+
+.btn {
+  appearance: none; border: 0; width: 100%;
+  padding: 11px 16px;
+  border-radius: var(--r-controle);
+  font: 600 14px/1.2 var(--sans);
+  color: #FFF9EC; background: var(--sombre);
+  cursor: pointer;
+  transition: transform var(--ressort), box-shadow var(--calme), opacity var(--calme);
+}
+.btn:hover  { transform: translateY(-1.5px); box-shadow: 0 4px 14px rgba(47,50,42,.14); }
+.btn:active { transform: translateY(0) scale(.985); }
+.btn:focus-visible { outline: 2.5px solid var(--turquoise-f); outline-offset: 2px; }
+.btn[disabled] { opacity: .55; cursor: default; transform: none; box-shadow: none; }
+
+.btn--terre { background: var(--terre-f); }
+.btn--calme {
+  background: transparent; color: var(--encre-2);
+  box-shadow: inset 0 0 0 1.5px var(--filet);
+}
+.btn--calme:hover { color: var(--encre); box-shadow: inset 0 0 0 1.5px var(--filet); }
+
+/* ================================================================ la lecture
+
+   L'animation ne decore pas : elle montre ce que fait le code. extractOffer()
+   clique les « voir plus » en trois passes de 400 ms, donc le texte se deplie
+   par paliers et pas d'un bloc. Une barre de progression continue mentirait sur
+   la nature du travail.
+   ========================================================================= */
+
+.lu { position: relative; overflow: hidden; padding: 4px 0; }
+.lignes { display: flex; flex-direction: column; gap: 6px; }
+.ligne {
+  height: 7px; border-radius: 4px;
+  background: color-mix(in oklab, var(--encre) 13%, transparent);
+  transform-origin: left center;
+}
+.ligne--court { width: 62%; }
+.ligne--replie { animation: deplier 4.2s cubic-bezier(.2, 1.32, .3, 1) infinite; }
+.ligne--replie:nth-child(4) { animation-delay: .28s; }
+.ligne--replie:nth-child(5) { animation-delay: .56s; }
+.ligne--replie:nth-child(6) { animation-delay: .84s; }
+
+@keyframes deplier {
+  0%, 6%    { transform: scaleY(0); opacity: 0; }
+  22%, 82%  { transform: scaleY(1); opacity: 1; }
+  96%, 100% { transform: scaleY(0); opacity: 0; }
+}
+
+/* Un trait de feutre sur ce qui a ete retenu, pas un balayage de scanner. */
+.lu::after {
+  content: ""; position: absolute; inset: 0;
+  background: linear-gradient(100deg,
+      transparent 0%,
+      color-mix(in oklab, var(--moutarde) 55%, transparent) 42%,
+      color-mix(in oklab, var(--moutarde) 55%, transparent) 58%,
+      transparent 100%);
+  transform: translateX(-115%);
+  animation: surligner 4.2s cubic-bezier(.4, .1, .3, 1) infinite;
+}
+@keyframes surligner {
+  0%, 26%   { transform: translateX(-115%); }
+  52%, 100% { transform: translateX(115%); }
+}
+
+/* ---------------------------------------------------------------- le repos
+
+   Tout se tait si la machine le demande, et AUCUN etat n'est visible seulement
+   pendant une animation : les blocs restent deplies, le surligneur disparait,
+   la vue arrive sans se poser.
+   ========================================================================= */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation: none !important;
+    transition-duration: 1ms !important;
+  }
+  .ligne--replie { transform: none; opacity: 1; }
+  .lu::after { display: none; }
+  .vue { opacity: 1; transform: none; }
+}

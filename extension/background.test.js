@@ -1,145 +1,227 @@
 /**
- * Tests du garde de capture.
+ * Le service worker : ce qu'il envoie, ce qu'il garde, et ce qu'il ne lit pas.
  *
- * Ce garde est la piece a decharge de l'extension : si un jour quelqu'un le contourne
- * ou le remplace par un simple avertissement, ces tests doivent tomber. Ils sont donc
- * de la non-regression juridique, pas du confort.
- *
- * Aucune dependance : node:test et node:vm suffisent.
+ * Les deux derniers tests sont les plus importants : sur un domaine bloque,
+ * AUCUNE injection ne doit partir. Pas une injection annulee ensuite — aucune.
+ * C'est la piece a decharge de l'extension, et elle se verifie en comptant les
+ * appels a executeScript, pas en relisant le code.
  *
  *   node --test extension/
  */
+import test from "node:test";
+import assert from "node:assert/strict";
 
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const fs = require("node:fs");
-const path = require("node:path");
-const vm = require("node:vm");
+// ------------------------------------------------------- le faux navigateur
 
-const SOURCE = fs.readFileSync(path.join(__dirname, "background.js"), "utf8");
+const espion = {};
 
-/**
- * Charge background.js dans un contexte isole avec une API chrome espionnee.
- * Les declarations `function` du fichier deviennent accessibles sur le contexte,
- * ce qui evite d'avoir a transformer le service worker en module.
- */
-function load({ token = "tok", port = 8765 } = {}) {
-  const calls = { executeScript: [], tabsCreate: [], fetch: [], badges: [], options: 0 };
-
-  const context = {
-    console: { warn() {}, error() {} },
-    setTimeout() {}, // le badge s'auto-efface, sans interet ici
-    URL,
-    fetch: async (url, init) => {
-      calls.fetch.push({ url, init });
-      return { ok: true, json: async () => ({ size: 1 }), text: async () => "" };
-    },
-    chrome: {
-      storage: { local: { get: async () => ({ port, token }) } },
-      action: {
-        setBadgeBackgroundColor() {},
-        setBadgeText(arg) {
-          if (arg.text) calls.badges.push(arg.text);
-        },
-        onClicked: { addListener() {} },
-      },
-      scripting: {
-        executeScript: async (arg) => {
-          calls.executeScript.push(arg);
-          return [{ result: { url: "https://x", title: "t", text: "o".repeat(500) } }];
-        },
-      },
-      tabs: {
-        create(arg) {
-          calls.tabsCreate.push(arg);
-        },
-      },
-      runtime: {
-        openOptionsPage() {
-          calls.options += 1;
-        },
-      },
-    },
-  };
-
-  vm.createContext(context);
-  vm.runInContext(SOURCE, context);
-  return { context, calls };
+function reinitialiser({ cle = "cle-de-test", port = 8766 } = {}) {
+  espion.magasin = new Map([["port", port], ["cle", cle]]);
+  espion.injections = [];
+  espion.requetes = [];
+  espion.badges = [];
+  espion.alarmes = new Map();
+  espion.onglets = [];
+  espion.optionsOuvertes = 0;
+  espion.quotaPlein = false;
+  espion.reponse = { ok: true, statut: 200, corps: { id: 1, en_file: 3 } };
 }
+reinitialiser();
 
-test("blockedHost cible le domaine enregistrable, jamais la sous-chaine", () => {
-  const { context } = load();
+// Le badge s'auto-efface au bout de 4 s ; le minuteur retiendrait le processus.
+globalThis.setTimeout = () => 0;
 
-  const bloques = [
-    "https://www.linkedin.com/jobs/view/123",
-    "https://linkedin.com/jobs/view/123",
-    "https://fr.linkedin.com/jobs/view/123",
-    "https://WWW.LINKEDIN.COM/jobs/view/123",
-    "https://www.linkedin.com./jobs/view/123", // forme pleinement qualifiee
-  ];
-  for (const url of bloques) {
-    assert.equal(context.blockedHost(url), "linkedin.com", `doit etre bloque : ${url}`);
-  }
+globalThis.fetch = async (url, init) => {
+  espion.requetes.push({ url, init });
+  const r = espion.reponse;
+  if (r.reseau) throw new TypeError("Failed to fetch");
+  return {
+    ok: r.ok,
+    status: r.statut,
+    json: async () => r.corps,
+    text: async () => JSON.stringify(r.corps),
+  };
+};
 
-  // Un `includes("linkedin")` naif echouerait sur les quatre premiers.
-  const autorises = [
-    "https://example.com/jobs?ref=linkedin",
-    "https://mylinkedinhelper.io/jobs/1",
-    "https://notlinkedin.com/jobs/1",
-    "https://linkedin.com.evil.example/jobs/1",
-    "https://www.welcometothejungle.com/fr/jobs/abc",
-    "pas-une-url",
-    "",
-  ];
-  for (const url of autorises) {
-    assert.equal(context.blockedHost(url), "", `doit rester capturable : ${url}`);
-  }
+globalThis.chrome = {
+  storage: {
+    local: {
+      async get(demande) {
+        const cles = typeof demande === "string" ? [demande]
+          : Array.isArray(demande) ? demande : Object.keys(demande);
+        const defauts = (demande && typeof demande === "object" && !Array.isArray(demande))
+          ? demande : {};
+        const issue = {};
+        for (const c of cles) {
+          issue[c] = espion.magasin.has(c) ? espion.magasin.get(c) : defauts[c];
+        }
+        return issue;
+      },
+      async set(objet) {
+        if (espion.quotaPlein) throw new Error("QUOTA_BYTES quota exceeded");
+        for (const [c, v] of Object.entries(objet)) espion.magasin.set(c, v);
+      },
+      async remove(c) { espion.magasin.delete(c); },
+    },
+    onChanged: { addListener() {} },
+  },
+  action: {
+    setBadgeBackgroundColor() {},
+    setBadgeText(a) { if (a.text) espion.badges.push(a.text); },
+  },
+  alarms: {
+    async get(nom) { return espion.alarmes.get(nom); },
+    create(nom, opts) { espion.alarmes.set(nom, opts); },
+    async clear(nom) { espion.alarmes.delete(nom); },
+    onAlarm: { addListener() {} },
+  },
+  scripting: {
+    async executeScript(arg) {
+      espion.injections.push(arg);
+      return [{ result: {
+        url: "https://x.test/1", titre: "T", texte: "o".repeat(900),
+        provenance: "jsonld", entreprise: "", poste: "", lieu: "",
+      } }];
+    },
+  },
+  tabs: {
+    async query() { return espion.onglets; },
+    create(a) { espion.onglets.push(a); },
+  },
+  runtime: {
+    onMessage: { addListener() {} },
+    onStartup: { addListener() {} },
+    onInstalled: { addListener() {} },
+    openOptionsPage() { espion.optionsOuvertes += 1; },
+  },
+  commands: { onCommand: { addListener() {} } },
+};
+
+const { capturer, drainer, capturerVite } = await import("./background.js");
+
+const CHARGE = {
+  url: "https://boards.greenhouse.io/x/jobs/1",
+  titre: "Solutions Engineer",
+  texte: "o".repeat(900),
+  provenance: "jsonld",
+};
+
+// -------------------------------------------------------------- les envois
+
+test("sans cle, rien ne part sur le reseau", async () => {
+  reinitialiser({ cle: "" });
+  const etat = await capturer(CHARGE, 7);
+  assert.equal(etat.etat, "absent");
+  assert.equal(espion.requetes.length, 0);
 });
 
-test("capture n'injecte jamais de script sur un hote bloque", async () => {
-  const { context, calls } = load();
-
-  await context.capture({ id: 7, url: "https://www.linkedin.com/jobs/view/123" });
-
-  assert.equal(calls.executeScript.length, 0, "aucune injection ne doit avoir lieu");
-  assert.equal(calls.fetch.length, 0, "rien ne doit partir vers le serveur");
-  assert.equal(calls.tabsCreate.length, 1, "le repli doit ouvrir le collage manuel");
-
-  const target = new URL(calls.tabsCreate[0].url);
-  assert.equal(target.hostname, "127.0.0.1");
-  assert.equal(target.searchParams.get("blocked"), "linkedin.com");
-  assert.equal(
-    target.searchParams.get("offer"),
-    "https://www.linkedin.com/jobs/view/123",
-    "le lien est transmis pour eviter de le retaper : une URL n'est pas le contenu"
-  );
-  assert.equal(target.searchParams.get("token"), "tok");
+test("sous 200 signes, rien ne part non plus", async () => {
+  reinitialiser();
+  const etat = await capturer({ ...CHARGE, texte: "trop court" }, 7);
+  assert.equal(etat.etat, "courte");
+  assert.equal(espion.requetes.length, 0, "le serveur n'a pas a arbitrer ca");
 });
 
-test("capture fonctionne normalement sur un site autorise", async () => {
-  const { context, calls } = load();
+test("une capture part sur /api/generer, jamais sur /capture", async () => {
+  reinitialiser();
+  const etat = await capturer(CHARGE, 7);
+  assert.equal(etat.etat, "envoyee");
+  assert.equal(etat.rang, 3);
 
-  await context.capture({ id: 7, url: "https://www.welcometothejungle.com/fr/jobs/abc" });
+  const [envoi] = espion.requetes;
+  assert.equal(envoi.url, "http://127.0.0.1:8766/api/generer");
+  assert.equal(envoi.init.headers["X-Qandi-Jeton"], "cle-de-test");
 
-  assert.equal(calls.executeScript.length, 1, "le chemin normal doit rester intact");
-  assert.equal(calls.tabsCreate.length, 0, "pas de repli sur un site autorise");
-  assert.equal(calls.fetch.length, 1, "l'offre doit partir vers le serveur local");
+  // Les cles du corps sont en francais : c'est le contrat de /api/generer.
+  const corps = JSON.parse(envoi.init.body);
+  assert.deepEqual(Object.keys(corps).sort(), ["provenance", "texte", "titre", "url"]);
+  assert.equal(corps.titre, "Solutions Engineer");
+  assert.equal(corps.provenance, "jsonld");
 });
 
-test("les pages internes du navigateur restent hors capture", async () => {
-  const { context, calls } = load();
+// --------------------------------------------------------------- la reprise
 
-  await context.capture({ id: 7, url: "chrome://extensions" });
+test("un serveur injoignable garde la capture au lieu de la perdre", async () => {
+  reinitialiser();
+  espion.reponse = { reseau: true };
+  const etat = await capturer(CHARGE, 7);
 
-  assert.equal(calls.executeScript.length, 0);
-  assert.equal(calls.tabsCreate.length, 0);
+  assert.equal(etat.etat, "panne");
+  assert.equal(etat.garde, true);
+  assert.equal(espion.magasin.get("file").length, 1);
+  assert.ok(espion.alarmes.has("drainer"), "une alarme doit aller la reposter");
+
+  // Une cle par capture, pas un tableau geant sous une seule cle.
+  const [id] = espion.magasin.get("file");
+  assert.match(id, /^capture:/);
+  assert.equal(espion.magasin.get(id).titre, "Solutions Engineer");
 });
 
-test("sans token, on renvoie vers les options sans rien lire", async () => {
-  const { context, calls } = load({ token: "" });
+test("la file repart et l'alarme s'eteint quand elle est vide", async () => {
+  reinitialiser();
+  espion.reponse = { reseau: true };
+  await capturer(CHARGE, 7);
 
-  await context.capture({ id: 7, url: "https://www.linkedin.com/jobs/view/123" });
+  espion.reponse = { ok: true, statut: 200, corps: { id: 2, en_file: 1 } };
+  const bilan = await drainer();
 
-  assert.equal(calls.options, 1);
-  assert.equal(calls.executeScript.length, 0);
+  assert.equal(bilan.envoyees, 1);
+  assert.equal(bilan.restantes, 0);
+  assert.equal(espion.alarmes.has("drainer"), false);
+});
+
+test("une charge refusee par le serveur n'est PAS remise en file", async () => {
+  reinitialiser();
+  espion.reponse = { ok: false, statut: 422, corps: { detail: "il manque 40 caractères" } };
+  const etat = await capturer(CHARGE, 7);
+
+  assert.equal(etat.etat, "courte");
+  assert.equal(etat.motif, "il manque 40 caractères");
+  assert.equal(espion.magasin.get("file"), undefined, "sinon elle boucle a l'infini");
+});
+
+test("la file pleine se dit, au lieu de perdre la capture en silence", async () => {
+  reinitialiser();
+  espion.reponse = { reseau: true };
+  espion.quotaPlein = true;
+  const etat = await capturer(CHARGE, 7);
+
+  assert.equal(etat.etat, "panne");
+  assert.equal(etat.garde, false);
+});
+
+// ------------------------------------------------------- la piece a decharge
+
+test("sur un domaine bloque, AUCUNE injection n'est emise", async () => {
+  reinitialiser();
+  espion.onglets = [{ id: 9, url: "https://www.linkedin.com/jobs/view/4021" }];
+
+  await capturerVite();
+
+  assert.equal(espion.injections.length, 0, "rien ne doit etre lu, pas meme le titre");
+  assert.equal(espion.requetes.length, 0);
+  assert.ok(espion.badges.includes("STOP"));
+  assert.equal(espion.magasin.get("dernier").etat, "bloque");
+  assert.equal(espion.magasin.get("dernier").domaine, "linkedin.com");
+});
+
+test("sur un domaine bloque SANS cle, le motif reste le blocage", async () => {
+  reinitialiser({ cle: "" });
+  espion.onglets = [{ id: 9, url: "https://fr.linkedin.com/jobs/view/1" }];
+
+  await capturerVite();
+
+  assert.equal(espion.injections.length, 0);
+  assert.equal(espion.optionsOuvertes, 0, "l'ancienne extension ouvrait les options ici");
+  assert.equal(espion.magasin.get("dernier").etat, "bloque");
+});
+
+test("ailleurs, le raccourci lit puis envoie", async () => {
+  reinitialiser();
+  espion.onglets = [{ id: 9, url: "https://boards.greenhouse.io/x/jobs/1" }];
+
+  await capturerVite();
+
+  assert.equal(espion.injections.length, 1);
+  assert.equal(espion.requetes.length, 1);
 });

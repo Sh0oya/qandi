@@ -147,13 +147,26 @@ il n'est jamais envoyé au modèle.
 Charge l'extension une fois, `chrome://extensions` → mode développeur → « Charger
 l'extension non empaquetée » → dossier `extension/`.
 
-Ouvre ses options, colle le token que le tableau de bord affiche dans l'onglet
-Configuration, avec un bouton Copier à côté.
+Ouvre ses réglages et clique **Connecter à Qandi** : l'extension va chercher la clé dans
+un onglet Qandi où tu es déjà authentifié, par un appel de même origine. Elle ne transite
+donc ni par le presse-papier ni par l'écran — l'ancienne version demandait de recopier un
+jeton depuis un terminal, parce que `/reglages` le masque volontairement.
 
 Ensuite, `cvgen.bat` lancé, tu es sur une offre Welcome to the Jungle, Lever, Ashby,
-Greenhouse, une page carrière ou n'importe quelle page. Tu fais **Ctrl+Shift+Y**, ou tu
-cliques l'icône. Le badge passe au vert et affiche la taille de la file, et le job
-apparaît dans l'onglet File du tableau de bord.
+Greenhouse, une page carrière ou n'importe quelle page.
+
+| geste | ce qui se passe |
+|---|---|
+| clic sur l'icône, ou **Ctrl+Shift+Y** | la fenêtre s'ouvre, lit la page et **montre ce qu'elle a lu** avant d'envoyer quoi que ce soit |
+| **Ctrl+Shift+U** | capture directe, sans ouvrir la fenêtre |
+
+La fenêtre dit aussi **par où** elle a lu : une description structurée `JobPosting`, un
+bloc reconnu, ou la page entière — trois qualités de capture qui ne se valent pas, et que
+le code distinguait déjà sans jamais le dire. Sur le troisième cas elle prévient que la
+capture contient sans doute le menu et le pied de page.
+
+Si le serveur ne répond pas, la capture est **gardée dans l'extension** et repart toute
+seule dès qu'il revient. Rien n'est perdu.
 
 **Sauf sur LinkedIn.** Le §8.2 de son User Agreement interdit de « develop, support or
 use software, devices, scripts, robots or any other means or processes (such as crawlers,
@@ -166,8 +179,11 @@ identique. Un humain qui copie une annonce à laquelle il compte postuler n'acti
 des moyens automatisés que vise la clause.
 
 Le test porte sur le domaine enregistrable et pas sur une sous-chaîne : une page dont
-l'URL contient `linkedin` en paramètre reste capturable. `node --test
-extension/background.test.js` le vérifie.
+l'URL contient `linkedin` en paramètre reste capturable. Le refus vit dans
+`extension/garde.js`, en un seul exemplaire — il était appliqué des deux côtés, le
+raccourci clavier par le service worker et la fenêtre par le popup, donc vérifiable
+d'aucun. `cd extension && node --test` l'épuise, et vérifie en plus qu'aucune injection
+n'est **émise** sur un domaine bloqué : pas une injection annulée ensuite, aucune.
 
 **Compte 50 secondes par offre sur le backend `api`, 5 à 6 minutes sur `cli`.** L'écart
 ne vient pas du modèle mais du harnais : le CLI relance un agent complet à chaque appel.
@@ -404,10 +420,10 @@ de machine learning.
 | `le CLI claude n'a pas repondu en 900s` | anormal. Vérifie que `llm.py` utilise bien `--append-system-prompt` et pas `--system-prompt` : la seconde forme remplace le prompt système par défaut, ce qui casse la sortie structurée et fait attendre le CLI indéfiniment |
 | `le CLI claude n'est pas authentifie` | `claude setup-token`, puis le token dans `.env` sous `CLAUDE_CODE_OAUTH_TOKEN` |
 | `401 Invalid bearer token` | le token de `.env` est refusé. Un token valide commence par `sk-ant-oat01-` |
-| Badge `OFF` dans Chrome | le serveur ne tourne pas, double-clique `cvgen.bat` |
-| Badge `!` | token absent, ou page interne du navigateur (`chrome://`, `about:`) |
-| Badge `STOP` | site dont les conditions interdisent aux extensions de copier les pages. Le tableau de bord s'ouvre sur l'onglet de collage, lien déjà rempli : sélectionne le texte de l'offre et colle-le |
-| Badge `KO` | page trop courte, ou lecture impossible. Regarde la console du service worker |
+| Badge `OFF` dans Chrome | le serveur ne tourne pas, double-clique `cvgen.bat`. La capture est gardée et repart seule |
+| Badge `!` | extension pas encore connectée, ou page interne du navigateur (`chrome://`, `about:`) |
+| Badge `STOP` | site dont les conditions interdisent aux extensions de copier les pages. La fenêtre affiche la marche à suivre : sélectionne le texte de l'offre et colle-le dans Qandi |
+| Badge `KO` | page trop courte, ou lecture impossible. La fenêtre dit lequel des deux, et combien de signes il manque |
 | `page trop courte, capture incomplete` | l'offre n'était pas encore chargée, recharge et recommence |
 | Le mail ne part pas | `SMTP_APP_PASSWORD` doit être un mot de passe d'application, 16 caractères |
 

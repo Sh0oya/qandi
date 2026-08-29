@@ -330,6 +330,28 @@ def etat_file(jeton: str = Depends(jeton_ok)):
     return file.instantane()
 
 
+@app.post("/api/extension/cle")
+def cle_extension(jeton: str = Depends(jeton_ok)):
+    """Remet la cle a l'extension, depuis un onglet Qandi deja ouvert.
+
+    Sans elle il n'existe aucun chemin : /reglages masque volontairement le
+    jeton — cet onglet finit ouvert pendant un partage d'ecran — donc la seule
+    facon de le donner a l'extension etait de le recopier depuis un terminal.
+
+    En POST et pas en GET : le cookie est en samesite="lax", ce qui laisse
+    passer une navigation de premier niveau mais bloque un POST venu d'un autre
+    site. La methode fait ici office de protection CSRF.
+
+    CE QUE CETTE ROUTE COUTE, ET QU'IL FAUDRA PAYER AU PASSAGE EN SAAS. Elle
+    transforme un cookie httponly — qu'un script de la page ne peut pas lire —
+    en une valeur que du JavaScript peut lire. C'est acceptable pour un serveur
+    local mono-utilisateur, ou le jeton est deja affiche au demarrage. Ce ne le
+    sera plus des qu'il y aura des comptes : il faudra alors delivrer une cle
+    D'EXTENSION distincte, revocable seule, et non le jeton de session.
+    """
+    return {"cle": config.token}
+
+
 @app.post("/api/generer")
 def generer(corps: Texte, jeton: str = Depends(jeton_ok)):
     """Le seuil de 200 caracteres n'etait dit nulle part et le bouton restait
