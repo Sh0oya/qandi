@@ -348,6 +348,37 @@ def ajouter(corps: Lien, jeton: str = Depends(jeton_ok)):
     return {"ajoutee": offre.as_dict()}
 
 
+class Offre(BaseModel):
+    id: str
+
+
+@app.post("/api/generer-offre")
+def generer_offre(corps: Offre, jeton: str = Depends(jeton_ok)):
+    """Rediger depuis une offre de la veille : la description est relue cote
+    serveur a partir de son lien, l'interface n'a pas a la transporter."""
+    trouvee = None
+    for o in veille.load().get("offers", []):
+        if str(o.get("id")) == corps.id:
+            trouvee = o
+            break
+    if trouvee is None:
+        raise HTTPException(status_code=404, detail="offre introuvable")
+
+    connus = set(veille.Offer.__dataclass_fields__)
+    offre = veille.Offer(**{k: v for k, v in trouvee.items() if k in connus})
+    try:
+        texte = veille.fetch_description(offre)
+    except (veille.ScoutError, ValueError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if len(texte.strip()) < 200:
+        raise HTTPException(status_code=422,
+                            detail="la description lue est trop courte, ouvre l’offre "
+                                   "et colle son texte")
+    ident = file.ajouter({"texte": texte, "url": offre.url,
+                          "titre": f"{offre.company} — {offre.title}"})
+    return {"id": ident, "en_file": file.instantane()["en_file"]}
+
+
 @app.post("/api/veille/ecarter")
 def ecarter_offre(corps: Cles, jeton: str = Depends(jeton_ok)):
     return veille.set_status(corps.cles, "ignore")

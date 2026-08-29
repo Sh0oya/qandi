@@ -60,7 +60,7 @@
   .zone:focus-visible { outline: 2.5px solid var(--encre); outline-offset: 3px; }
 
   /* --- les offres --- */
-  .offres { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; padding: 0 36px 12px; align-items: start; }
+  .offres { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; padding: 0 36px 36px; align-items: start; }
   .offres .vide { grid-column: 1 / -1; }
 
   .offre__tete { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; }
@@ -104,7 +104,7 @@
   .offre__actions .btn--icone { margin-left: auto; }
 
   /* --- les ecartees --- */
-  .bas { padding: 14px 36px 40px; }
+  .bas { padding: 0 36px 40px; }
   .panneau--creux { background: var(--creux); }
   .motifs { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 18px 28px 24px; list-style: none; }
   .motifs li { display: flex; align-items: baseline; gap: 12px; min-height: 30px; font-size: 14.5px; }
@@ -133,7 +133,7 @@
       {% else %}{{ en_reserve }} offres, à trier.{% endif %}
     </h1>
     <p class="chapeau__scan">
-      {% if dernier_scan %}Dernière veille&nbsp;: {{ dernier_scan }}.
+      {% if dernier_scan and dernier_scan != '—' %}Dernière veille&nbsp;: {{ dernier_scan }}.
       {% else %}Aucune veille lancée pour l’instant.{% endif %}
     </p>
   </div>
@@ -204,8 +204,12 @@
 
 </div>
 
-{# --------------------------------------------------------- tri et evaluation #}
+{# --------------------------------------------------------- tri et evaluation
 
+   Rien a trier, rien a evaluer : la barre disparait plutot que de proposer trois
+   tris sur une liste vide. #}
+
+{% if offres %}
 <div class="outils">
   <div class="outils__gauche" role="group" aria-label="Trier les offres">
     <span class="doux">Trier par</span>
@@ -220,20 +224,21 @@
         <span class="mono">{{ restent_a_evaluer }}</span>
         offre{{ 's' if restent_a_evaluer > 1 }} sans note
       </span>
-      <button type="button" class="btn btn--contour" data-evaluer>Évaluer les {{ restent_a_evaluer }}</button>
-      {# 80 s par offre : la mesure, pas une promesse ronde. #}
+      <button type="button" class="btn btn--contour" data-evaluer>{% if restent_a_evaluer == 1 %}Évaluer l’offre{% else %}Évaluer les {{ restent_a_evaluer }}{% endif %}</button>
+      {# 80 s par offre : la mesure, pas une promesse ronde. A une seule offre,
+         on ne dit pas « 80 secondes par offre, soit 80 secondes ». #}
       {% set secondes = restent_a_evaluer * 80 %}
       <span class="doux">
-        80 secondes par offre, soit
-        {% if secondes < 120 %}<span class="mono">{{ secondes }}</span> secondes
-        {%- else %}environ <span class="mono">{{ secondes // 60 }}</span> minutes{% endif %},
-        en fond.
+        {% if restent_a_evaluer == 1 %}Compte <span class="mono">80</span> secondes, en fond.
+        {%- else %}<span class="mono">80</span> secondes par offre, soit environ
+          <span class="mono">{{ secondes // 60 }}</span> minutes, en fond.{% endif %}
       </span>
     {% else %}
       <span class="doux">Toutes les offres portent leur note.</span>
     {% endif %}
   </div>
 </div>
+{% endif %}
 
 {# ------------------------------------------------------------- les offres
 
@@ -242,9 +247,12 @@
    .vide ci-dessous ne dit qu'une seule chose, et elle est vraie : il n'y a rien
    en reserve. #}
 
-<div class="offres">
+<div class="offres" id="offres">
   {% for o in offres %}
-    <article class="panneau{% if loop.index is even %} panneau--b{% endif %}" data-offre="{{ o.id }}">
+    <article class="panneau{% if loop.index is even %} panneau--b{% endif %}" data-offre="{{ o.id }}"
+             data-pertinence="{{ o.score if o.score is not none else '' }}"
+             data-match="{{ o.match if o.match is not none else '' }}"
+             data-trajectoire="{{ o.trajectoire if o.trajectoire is not none else '' }}">
 
       {# Le bandeau porte l'etat d'evaluation : moutarde tant que l'offre attend
          sa note, avocat une fois qu'elle l'a. #}
@@ -257,16 +265,16 @@
 
           <div class="offre__notes">
             <span class="offre__note">
-              <span class="bol{% if o.evaluee %} bol--plein{% endif %}">
+              <span class="bol bol--estime">
                 <i></i><b></b>
-                <span>{{ o.match if o.match is not none else '—' }}</span>
+                <span>{% if o.match is not none %}≈{{ o.match }}{% else %}—{% endif %}</span>
               </span>
               match
             </span>
             <span class="offre__note">
-              <span class="bol bol--traj{% if o.evaluee %} bol--plein{% endif %}">
+              <span class="bol bol--traj bol--estime">
                 <i></i><b></b>
-                <span>{{ o.trajectoire if o.trajectoire is not none else '—' }}</span>
+                <span>{% if o.trajectoire is not none %}≈{{ o.trajectoire }}{% else %}—{% endif %}</span>
               </span>
               traj.
             </span>
@@ -298,11 +306,11 @@
         </div>
 
         {% if not o.evaluee %}
-          {# Le segment glisse sans se remplir : la duree reelle varie trop pour
-             qu'une barre qui avance soit honnete. #}
+          {# Un etat, pas une action en cours : rien ne tourne tant que « Évaluer »
+             n'a pas ete presse. L'ancienne version affichait une barre animee en
+             permanence pour une offre simplement pas encore notee. #}
           <div class="offre__attente">
-            <div class="indetermine" aria-hidden="true"><i></i></div>
-            <p>Évaluation en cours.</p>
+            <p>Pas encore évaluée.</p>
           </div>
         {% endif %}
 
@@ -404,3 +412,5 @@
 {% endif %}
 
 {% endblock %}
+
+{% block scripts %}<script src="/static/trouver.js"></script>{% endblock %}

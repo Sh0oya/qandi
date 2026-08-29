@@ -7,7 +7,7 @@
 {% macro surligneur(n) -%}
 <span style="position: relative; display: inline-block;">
   <span aria-hidden="true" style="position: absolute; left: -.16em; right: -.16em; top: .14em; bottom: .06em;
-        background: rgba(224,177,94,.55); border-radius: 13px 8px 15px 9px / 9px 14px 8px 13px;
+        background: color-mix(in srgb, var(--moutarde) 55%, transparent); border-radius: 13px 8px 15px 9px / 9px 14px 8px 13px;
         transform: rotate(-.8deg);"></span>
   <span style="position: relative;">{{ n }}</span>
 </span>
@@ -286,7 +286,7 @@
                   <div class="barre" role="progressbar"
                        aria-label="{{ b.libelle }}"
                        aria-valuenow="{{ b.valeur }}" aria-valuemin="0" aria-valuemax="{{ echelle }}"
-                       aria-valuetext="{{ b.valeur }} sur {{ echelle }}, l’étape la plus large">
+                       aria-valuetext="{{ b.valeur }} sur {{ echelle }}, l’échelle étant celle de l’étape la plus large">
                     <span class="barre__plein barre__plein--{{ b.teinte }}" style="width: {{ b.largeur }}%;"></span>
                   </div>
                 </div>

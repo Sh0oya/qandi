@@ -59,7 +59,7 @@
 
   .alerte { display: flex; align-items: flex-start; gap: 14px; }
   .alerte svg { flex-shrink: 0; margin-top: 2px; color: var(--terre-fonce); }
-  .alerte p { margin: 0; font-size: 14.5px; line-height: 1.6; }
+  .bandeau.alerte p { margin: 0; font-size: 14.5px; line-height: 1.6; color: var(--encre); }
 
   /* --- les paires de colonnes ------------------------------------------ */
   .paire { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px;
@@ -70,7 +70,7 @@
            display: flex; flex-direction: column; gap: 11px; }
   .liste li { display: flex; gap: 11px; font-size: 14.5px; line-height: 1.55; }
   .signe { flex: 0 0 12px; font-family: var(--mono); font-size: 14px; line-height: 1.55; }
-  .signe--avocat { color: var(--avocat-fonce); }
+  .signe--turquoise { color: var(--avocat-fonce); }
   .signe--terre  { color: var(--terre-fonce); }
   .signe--neutre { color: var(--encre-2); }
 
@@ -95,8 +95,8 @@
 
   .contact { display: flex; align-items: center; justify-content: space-between;
              gap: 16px; flex-wrap: wrap; }
-  .contact h2 { font-family: var(--sans); font-size: 15.5px; font-weight: 500; }
-  .contact__valeur { margin: 3px 0 0; font-size: 15px; }
+  .bandeau.contact h2 { font-family: var(--sans); font-size: 15.5px; font-weight: 500; }
+  .bandeau .contact__valeur { margin: 3px 0 0; font-size: 15px; color: var(--encre); }
 
   /* --- la derniere ligne ------------------------------------------------ */
   .pied { list-style: none; margin: 0; padding: 4px 8px;
@@ -292,7 +292,7 @@
           <div class="bandeau bandeau--avocat"><h2>Ce que ce poste construit</h2></div>
           <ul class="liste">
             {% for item in c.apports %}
-              <li><span class="signe signe--avocat" aria-hidden="true">+</span>{{ item }}</li>
+              <li><span class="signe signe--turquoise" aria-hidden="true">+</span>{{ item }}</li>
             {% endfor %}
           </ul>
         </article>
@@ -488,6 +488,9 @@
       var ici = $(".menu__ici", item);
       if (ici) ici.hidden = !soi;
     });
+    // Une candidature deja refusee n'a plus a offrir de la refuser.
+    var refus = $("#refuser");
+    if (refus) refus.hidden = (etape === "refusee");
   }
 
   /* L'etape de depart se lit dans le menu lui-meme : c'est la seule copie de
@@ -610,7 +613,7 @@
       };
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(source.textContent.trim())
-          .then(function () { signal(b.dataset.fait); }, rate);
+          .then(function () { signal(b.dataset.fait || "Copié"); }, rate);
       } else { rate(); }
     });
   });

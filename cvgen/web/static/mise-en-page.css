@@ -83,6 +83,8 @@
 .colonne__compte { font-size: 14px; color: var(--encre-2); }
 
 .pastille-etape { width: 20px; height: 20px; border-radius: var(--r-bol); border: 2.5px solid var(--avocat); }
+/* Repérée n’a pas de fond : elle n’est pas encore une étape franchie. */
+.pastille-etape--papier { background: transparent; }
 .pastille-etape--pale  { background: var(--avocat-pale); }
 .pastille-etape--mi    { background: var(--avocat-mi); border-color: transparent; }
 .pastille-etape--plein { background: var(--avocat); border-color: transparent; }
@@ -177,6 +179,7 @@
   background: color-mix(in srgb, var(--carte) 60%, transparent);
   border-radius: var(--r-carte);
 }
+.panneau__corps .vide, .panneau .vide { background: var(--papier); }
 .vide__bol { width: 42px; height: 42px; border: 2.5px dashed var(--filet); border-radius: var(--r-bol); }
 .vide__titre { margin: 6px 0 0; font-family: var(--serif); font-size: 19px; }
 .vide__mot { margin: 0; font-size: 14px; color: var(--encre-2); max-width: 210px; }
