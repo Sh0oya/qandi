@@ -1,0 +1,184 @@
+/* =============================================================================
+   La mise en page : la coquille, le tableau, la carte.
+   Les jetons et les primitives sont dans atelier.css.
+   ========================================================================== */
+
+.saut {
+  position: absolute; left: -9999px; top: 12px; z-index: 100;
+  padding: 12px 20px; background: var(--sombre); color: var(--papier);
+  border-radius: var(--r-controle);
+}
+.saut:focus { left: 12px; }
+
+/* ================================ l'en-tete ============================== */
+
+.entete {
+  display: flex; align-items: center; justify-content: space-between; gap: 28px;
+  height: 70px; padding: 0 36px; background: var(--carte);
+}
+.entete__gauche { display: flex; align-items: center; gap: 32px; min-width: 0; }
+.entete__droite { display: flex; align-items: center; gap: 12px; }
+
+/* Le logotype est provisoire et typographique. Le i est en avocat parce que
+   c'est le bol : un seul accent dans le mot, au meme endroit que celui de
+   l'interface. */
+.marque { font-family: var(--serif); font-size: 24px; letter-spacing: -.005em; white-space: nowrap; }
+.marque span { color: var(--avocat-fonce); }
+
+.onglets { display: flex; align-items: center; gap: 4px; }
+.onglets a {
+  display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 17px;
+  font-size: 14.5px; color: var(--encre-2); border-radius: 999px;
+  transition: background var(--calme), color var(--calme);
+}
+.onglets a:hover { background: var(--creux); color: var(--encre); }
+.onglets a[aria-selected="true"] { background: var(--avocat-pale); color: var(--encre); font-weight: 500; }
+.compte { font-size: 12.5px; color: var(--avocat-fonce); }
+
+.file {
+  display: flex; align-items: center; gap: 12px; height: 40px; padding: 0 16px;
+  background: var(--moutarde-pale); border-radius: 999px; font-size: 13.5px;
+}
+.file__point { width: 9px; height: 9px; background: var(--moutarde); border-radius: var(--r-bol); }
+.file__temps { font-size: 13px; color: var(--moutarde-fonce); }
+
+.theme {
+  display: flex; align-items: center; justify-content: center;
+  width: 40px; height: 40px; border: 0; cursor: pointer;
+  background: var(--creux); color: var(--encre); border-radius: var(--r-bol);
+  transition: background var(--calme);
+}
+.theme:hover { background: var(--avocat-pale); }
+
+/* =============================== les outils ============================== */
+
+.outils {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 28px; padding: 26px 36px 20px; flex-wrap: wrap;
+}
+.outils__gauche { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.outils__droite { display: flex; align-items: center; gap: 10px; font-size: 13.5px; }
+
+/* =============================== le tableau ============================== */
+
+/* minmax(0, 1fr) et pas minmax(262px, 1fr) : la seconde se contredit elle-meme
+   des que 4 x 262 depasse le conteneur, et la derniere colonne se fait couper
+   sans barre de defilement visible. */
+.tableau {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 20px; padding: 0 36px 36px; align-items: start;
+}
+
+.colonne { overflow: hidden; background: var(--creux); border-radius: var(--r-panneau); }
+.colonne:nth-child(even) { border-radius: var(--r-panneau-b); }
+
+/* Le fond hierarchise : chaque colonne porte la teinte de son etape, et
+   l'infusion se lit d'un coup d'oeil sans qu'on lise les libelles. */
+.colonne__bandeau { display: flex; align-items: center; gap: 11px; padding: 20px 20px 18px; }
+.colonne__bandeau--papier { background: var(--papier); }
+.colonne__bandeau--pale   { background: var(--avocat-pale); }
+.colonne__bandeau--mi     { background: var(--avocat-mi); }
+.colonne__bandeau--plein  { background: var(--avocat); }
+.colonne__bandeau h2 { flex: 1; font-family: var(--sans); font-size: 15.5px; font-weight: 500; }
+.colonne__compte { font-size: 14px; color: var(--encre-2); }
+
+.pastille-etape { width: 20px; height: 20px; border-radius: var(--r-bol); border: 2.5px solid var(--avocat); }
+.pastille-etape--pale  { background: var(--avocat-pale); }
+.pastille-etape--mi    { background: var(--avocat-mi); border-color: transparent; }
+.pastille-etape--plein { background: var(--avocat); border-color: transparent; }
+
+/* Plafonnee et defilante : 84 cartes dans une colonne faisaient 8 600 px de
+   haut a cote de trois colonnes vides. */
+.colonne__corps {
+  display: flex; flex-direction: column; gap: 12px;
+  max-height: 62vh; min-height: 190px; overflow-y: auto;
+  padding: 0 14px 16px;
+}
+.colonne__corps::-webkit-scrollbar { width: 10px; }
+.colonne__corps::-webkit-scrollbar-thumb { background: var(--filet); border-radius: 999px; }
+.colonne__corps::-webkit-scrollbar-track { background: transparent; }
+
+.colonne--visee .colonne__corps { background: var(--avocat-pale); transition: background var(--calme); }
+
+/* ================================ la carte =============================== */
+
+.carte { cursor: grab; }
+.carte:active { cursor: grabbing; }
+.carte__titre { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.carte__entreprise { font-size: 15.5px; font-weight: 500; line-height: 1.35; }
+.carte__poste { margin-top: 1px; font-family: var(--serif); font-style: italic; font-size: 17px; line-height: 1.3; color: var(--encre-2); }
+.carte__meta { display: flex; align-items: center; gap: 10px; margin-top: 11px; font-size: 12.5px; }
+.carte__notes { display: flex; align-items: center; gap: 16px; margin-top: 14px; }
+.carte__actions { display: flex; gap: 8px; margin-top: 14px; }
+.carte__actions .btn { flex: 1; min-width: 0; padding: 0 12px; font-size: 14px; }
+.carte--fantome { opacity: .32; }
+
+.note { display: flex; align-items: center; gap: 9px; font-size: 13px; }
+
+.etiquette {
+  display: inline-flex; align-items: center; height: 26px; padding: 0 11px;
+  border-radius: 999px; font-size: 12.5px; white-space: nowrap; flex-shrink: 0;
+}
+.etiquette--a-rediger { background: var(--avocat-pale); color: var(--avocat-fonce); }
+
+.btn--icone { flex: 0 0 44px !important; width: 44px; padding: 0; border: 1.5px solid var(--terre); }
+
+/* Le menu couvre son bouton, mais celui-ci reste VISIBLE : l'ancienne version
+   posait un select entierement transparent sur un chevron, ce qui peignait
+   l'anneau de focus sur un element invisible. */
+.deplacer { position: relative; display: inline-flex; flex: 0 0 44px; }
+.deplacer__icone {
+  display: flex; align-items: center; justify-content: center;
+  width: 44px; height: 44px; border: 1.5px solid var(--bord);
+  border-radius: var(--r-controle); pointer-events: none;
+}
+.deplacer select { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
+.deplacer:focus-within .deplacer__icone { outline: 2.5px solid var(--encre); outline-offset: 3px; }
+
+.vide {
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 8px; min-height: 176px; padding: 26px; text-align: center;
+  background: color-mix(in srgb, var(--carte) 60%, transparent);
+  border-radius: var(--r-carte);
+}
+.vide__bol { width: 42px; height: 42px; border: 2.5px dashed var(--filet); border-radius: var(--r-bol); }
+.vide__titre { margin: 6px 0 0; font-family: var(--serif); font-size: 19px; }
+.vide__mot { margin: 0; font-size: 14px; color: var(--encre-2); max-width: 210px; }
+
+/* ============================== les retours ============================== */
+
+.retours { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); z-index: 80;
+           display: flex; flex-direction: column; gap: 10px; align-items: center; }
+.retour {
+  display: flex; align-items: center; gap: 16px;
+  padding: 12px 12px 12px 22px; background: var(--sombre); color: var(--papier);
+  border-radius: 999px; box-shadow: var(--ombre-h);
+}
+.retour__point { width: 9px; height: 9px; border-radius: var(--r-bol); background: var(--avocat-mi); }
+.retour--echec .retour__point { background: var(--terre); }
+.retour button {
+  height: 34px; padding: 0 16px; border-radius: 999px; cursor: pointer;
+  background: rgba(244,240,226,.14); border: 1px solid rgba(244,240,226,.44);
+  color: inherit; font: 500 14px var(--sans);
+}
+.retour button:hover { background: rgba(244,240,226,.26); }
+
+/* =============================== le chantier ============================= */
+
+.chantier { max-width: 720px; margin: 64px auto; padding: 0 36px; }
+.chantier h1 { font-size: var(--t-3xl); line-height: 1.18; }
+.chantier p { font-size: 16px; line-height: 1.72; color: var(--encre-2); }
+
+/* ============================== plus etroit ============================== */
+
+@media (max-width: 1180px) {
+  .tableau { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 720px) {
+  .entete { height: auto; flex-wrap: wrap; gap: 12px; padding: 14px 18px; }
+  .onglets { overflow-x: auto; }
+  .outils, .tableau { padding-left: 18px; padding-right: 18px; }
+  .tableau { grid-template-columns: minmax(0, 1fr); }
+  /* Au doigt, tout passe a 44 px. A la souris, la densite reste. */
+  .puce, .theme { min-height: 44px; }
+}

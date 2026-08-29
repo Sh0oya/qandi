@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block titre %}{{ titre }} — Qandi{% endblock %}
+{% block contenu %}
+<div class="chantier">
+  <div class="bandeau bandeau--moutarde" style="border-radius: var(--r-panneau); display: inline-block; padding: 15px 26px 17px;">
+    <h2>{{ titre }}</h2>
+  </div>
+  <h1 style="margin-top: 22px;">Cet écran n’est pas encore porté.</h1>
+  <p>Le tableau de suivi est le premier écran repris sur la nouvelle interface, parce que c’est
+     celui qui portait le plus de défauts&nbsp;: colonnes sans plafond, dates absentes,
+     déplacement au clavier impossible, erreurs réseau affichées comme des vides.</p>
+  <p>En attendant, l’ancienne interface reste en service et complète&nbsp;: elle tourne
+     toujours sur son port, avec ses sept onglets. Les deux lisent les mêmes données.</p>
+  <p style="margin-top: 26px;"><a class="btn btn--plein" href="/suivre">Aller au tableau</a></p>
+</div>
+{% endblock %}

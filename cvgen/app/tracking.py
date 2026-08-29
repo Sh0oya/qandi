@@ -58,6 +58,9 @@ class Entry:
     impasses: list[str] = field(default_factory=list)
     stage: str = SPOTTED
     stage_at: str = ""
+    # La source etait perdue a la frontiere : la carte affiche desormais une
+    # pastille (FT, GH, LV...) et en a besoin.
+    source: str = ""
 
     def as_dict(self) -> dict:
         data = self.__dict__.copy()
@@ -98,6 +101,7 @@ def _to_entry(a: _apps.Application) -> Entry:
         impasses=a.impasses,
         stage=a.stage,
         stage_at=a.stage_at,
+        source=a.source,
     )
 
 

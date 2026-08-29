@@ -1,0 +1,322 @@
+/* =============================================================================
+   Le comportement de L'atelier.
+
+   Le glisser est en evenements de pointeur et non en drag-and-drop HTML5 :
+   c'est le seul moyen d'avoir l'inclinaison qui suit la vitesse, et ca marche
+   au doigt. Le menu « Déplacer » reste le chemin garanti au clavier.
+   ========================================================================== */
+(function () {
+  "use strict";
+
+  var SOBRE = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  var $ = function (s, r) { return (r || document).querySelector(s); };
+  var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
+
+  var LIBELLE = { reperee: "Repérée", postulee: "Postulée", entretien: "Entretien",
+                  offre: "Offre", refusee: "Refusée" };
+
+  /* ------------------------------------------------------------ le theme */
+
+  var bouton = $("#theme");
+  if (bouton) {
+    bouton.addEventListener("click", function () {
+      var suivant = document.documentElement.dataset.theme === "sombre" ? "clair" : "sombre";
+      document.documentElement.dataset.theme = suivant;
+      try { localStorage.setItem("qandi-theme", suivant); } catch (e) { /* navigation privee */ }
+      retour(suivant === "sombre" ? "Thème sombre" : "Thème clair");
+    });
+  }
+
+  /* ----------------------------------------------------------- les retours
+
+     Un succes s'efface apres quatre secondes. Un echec reste jusqu'a ce qu'on
+     le ferme : il porte une action, pas seulement une nouvelle. Et deux
+     retours consecutifs s'empilent au lieu de se tronquer. */
+
+  function retour(texte, options) {
+    options = options || {};
+    var zone = $("#retours");
+    if (!zone) return null;
+
+    var el = document.createElement("div");
+    el.className = "retour" + (options.echec ? " retour--echec" : "");
+    if (!SOBRE) el.classList.add("surgit");
+
+    var point = document.createElement("span");
+    point.className = "retour__point";
+    var mot = document.createElement("span");
+    mot.textContent = texte;
+    el.appendChild(point);
+    el.appendChild(mot);
+
+    if (options.action) {
+      var b = document.createElement("button");
+      b.type = "button";
+      b.textContent = options.action;
+      b.addEventListener("click", function () {
+        el.remove();
+        if (options.surAction) options.surAction();
+      });
+      el.appendChild(b);
+    }
+    zone.appendChild(el);
+
+    if (!options.echec) {
+      setTimeout(function () { el.remove(); }, options.duree || 4000);
+    }
+    return el;
+  }
+
+  /* ------------------------------------------------------------- le reseau
+
+     Une erreur reseau ne se rend jamais comme un vide : elle porte son code,
+     dit que les donnees sont intactes, et propose de reessayer. */
+
+  function envoyer(url, corps) {
+    return fetch(url, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(corps)
+    }).then(function (r) {
+      if (!r.ok) throw new Error("le serveur a répondu " + r.status);
+      return r.json();
+    });
+  }
+
+  /* ------------------------------------------------------ le compteur roule
+
+     Un chiffre ne clignote pas, il defile : on voit qu'il a change et dans
+     quel sens. Seul un chiffre QUI CHANGE roule. */
+
+  function rouler(el, valeur) {
+    if (!el) return;
+    var avant = el.textContent.trim();
+    if (avant === String(valeur)) return;
+    el.textContent = valeur;
+    if (SOBRE) return;
+    el.animate(
+      [{ transform: "translateY(" + (Number(valeur) > Number(avant) ? "8px" : "-8px") + ")", opacity: 0 },
+       { transform: "translateY(0)", opacity: 1 }],
+      { duration: 260, easing: "cubic-bezier(.2,1.15,.3,1)" }
+    );
+  }
+
+  function rafraichirComptes() {
+    $$(".colonne").forEach(function (col) {
+      var n = $$(".carte", col).length;
+      rouler($(".colonne__compte", col), n);
+      var vide = $(".vide", col);
+      if (n > 0 && vide) vide.remove();
+    });
+  }
+
+  /* ------------------------------------------------------ deplacer une carte */
+
+  function deplacer(cle, etape, carte, colonneOrigine) {
+    var etapeAvant = colonneOrigine ? colonneOrigine.dataset.etape : null;
+    return envoyer("/api/etape", { cles: [cle], etape: etape })
+      .then(function () {
+        rafraichirComptes();
+        var nom = carte ? ($(".carte__entreprise", carte) || {}).textContent : "La candidature";
+        retour(nom + " → " + LIBELLE[etape], {
+          action: etapeAvant ? "Annuler" : null,
+          duree: 10000,
+          surAction: function () {
+            var corps = $(".colonne__corps", colonneOrigine);
+            if (corps && carte) { corps.insertBefore(carte, corps.firstChild); poser(carte); }
+            envoyer("/api/etape", { cles: [cle], etape: etapeAvant })
+              .then(rafraichirComptes)
+              .catch(function (e) { retour("Annulation impossible — " + e.message, { echec: true }); });
+          }
+        });
+      })
+      .catch(function (e) {
+        // On remet la carte ou elle etait : l'ecran ne doit jamais montrer un
+        // etat que le serveur n'a pas accepte.
+        if (carte && colonneOrigine) {
+          $(".colonne__corps", colonneOrigine).appendChild(carte);
+          rafraichirComptes();
+        }
+        retour("Déplacement refusé — " + e.message + ". Tes données sont intactes.", { echec: true });
+      });
+  }
+
+  function poser(carte) {
+    if (SOBRE) return;
+    carte.classList.remove("carte--posee");
+    void carte.offsetWidth;           // force le redemarrage de l'animation
+    carte.classList.add("carte--posee");
+  }
+
+  /* --------------------------------------------------------- le menu, garanti */
+
+  $$(".deplacer select").forEach(function (sel) {
+    sel.addEventListener("change", function () {
+      var carte = sel.closest(".carte");
+      var origine = carte.closest(".colonne");
+      var cible = $('.colonne[data-etape="' + sel.value + '"]');
+      if (cible && cible !== origine) {
+        $(".colonne__corps", cible).insertBefore(carte, $(".colonne__corps", cible).firstChild);
+        poser(carte);
+      }
+      deplacer(sel.dataset.cle, sel.value, carte, origine);
+    });
+  });
+
+  /* ---------------------------------------------------------------- ecarter */
+
+  $$("[data-ecarter]").forEach(function (b) {
+    b.addEventListener("click", function () {
+      var carte = b.closest(".carte");
+      var origine = carte.closest(".colonne");
+      var suivant = carte.nextSibling;
+      carte.remove();
+      rafraichirComptes();
+      envoyer("/api/ecarter", { cles: [b.dataset.ecarter] })
+        .then(function () {
+          retour(b.dataset.nom + " écartée", {
+            action: "Annuler", duree: 10000,
+            surAction: function () {
+              // Ecarter n'est pas refuser : on la remet a son etape, pas ailleurs.
+              $(".colonne__corps", origine).insertBefore(carte, suivant);
+              poser(carte); rafraichirComptes();
+              envoyer("/api/etape", { cles: [b.dataset.ecarter], etape: origine.dataset.etape })
+                .catch(function (e) { retour("Annulation impossible — " + e.message, { echec: true }); });
+            }
+          });
+        })
+        .catch(function (e) {
+          $(".colonne__corps", origine).insertBefore(carte, suivant);
+          rafraichirComptes();
+          retour("Impossible d’écarter — " + e.message, { echec: true });
+        });
+    });
+  });
+
+  /* -------------------------------------------------------------- le glisser
+
+     Elle se tasse, decolle, balance en suivant sa vitesse, puis retombe sur son
+     ressort. C'est le seul moment ou l'interface a le droit de rebondir. */
+
+  var vol = null;
+
+  function debutVol(carte, ev) {
+    var r = carte.getBoundingClientRect();
+    var clone = carte.cloneNode(true);
+    clone.style.cssText =
+      "position:fixed;left:0;top:0;margin:0;z-index:70;pointer-events:none;" +
+      "width:" + r.width + "px;box-shadow:0 8px 16px rgba(47,50,42,.10),0 26px 50px rgba(47,50,42,.18);";
+    document.body.appendChild(clone);
+    carte.classList.add("carte--fantome");
+    vol = {
+      carte: carte, clone: clone, origine: carte.closest(".colonne"),
+      dx: ev.clientX - r.left, dy: ev.clientY - r.top,
+      x: ev.clientX, xPrec: ev.clientX, inclinaison: 0
+    };
+    bouger(ev);
+  }
+
+  function bouger(ev) {
+    if (!vol) return;
+    var vitesse = ev.clientX - vol.xPrec;
+    vol.xPrec = ev.clientX;
+    // L'inclinaison suit la vitesse horizontale avec un temps de retard, comme
+    // une feuille tenue a deux doigts.
+    var vise = Math.max(-2.6, Math.min(2.6, vitesse * 0.36));
+    vol.inclinaison += (vise - vol.inclinaison) * 0.22;
+    vol.clone.style.transform =
+      "translate(" + (ev.clientX - vol.dx) + "px," + (ev.clientY - vol.dy) + "px)" +
+      " rotate(" + (SOBRE ? 0 : vol.inclinaison.toFixed(2)) + "deg) scale(" + (SOBRE ? 1 : 1.04) + ")";
+
+    var sous = document.elementFromPoint(ev.clientX, ev.clientY);
+    var col = sous && sous.closest ? sous.closest(".colonne") : null;
+    $$(".colonne").forEach(function (c) { c.classList.toggle("colonne--visee", c === col); });
+  }
+
+  function finVol(ev) {
+    if (!vol) return;
+    var v = vol; vol = null;
+    v.clone.remove();
+    v.carte.classList.remove("carte--fantome");
+    $$(".colonne").forEach(function (c) { c.classList.remove("colonne--visee"); });
+
+    var sous = document.elementFromPoint(ev.clientX, ev.clientY);
+    var cible = sous && sous.closest ? sous.closest(".colonne") : null;
+    if (!cible || cible === v.origine) return;
+
+    $(".colonne__corps", cible).insertBefore(v.carte, $(".colonne__corps", cible).firstChild);
+    poser(v.carte);
+    var sel = $(".deplacer select", v.carte);
+    if (sel) sel.value = cible.dataset.etape;
+    deplacer(v.carte.dataset.cle, cible.dataset.etape, v.carte, v.origine);
+  }
+
+  $$(".carte").forEach(function (carte) {
+    carte.addEventListener("pointerdown", function (ev) {
+      if (ev.button !== 0) return;
+      if (ev.target.closest("button, a, select, label")) return;   // les actions restent cliquables
+      var depart = { x: ev.clientX, y: ev.clientY };
+      var id = ev.pointerId;
+
+      function surMouvement(e) {
+        if (e.pointerId !== id) return;
+        if (!vol) {
+          if (Math.abs(e.clientX - depart.x) + Math.abs(e.clientY - depart.y) < 5) return;
+          carte.setPointerCapture(id);
+          debutVol(carte, e);
+          return;
+        }
+        e.preventDefault();
+        bouger(e);
+      }
+      function surFin(e) {
+        if (e.pointerId !== id) return;
+        document.removeEventListener("pointermove", surMouvement);
+        document.removeEventListener("pointerup", surFin);
+        document.removeEventListener("pointercancel", surFin);
+        finVol(e);
+      }
+      document.addEventListener("pointermove", surMouvement);
+      document.addEventListener("pointerup", surFin);
+      document.addEventListener("pointercancel", surFin);
+    });
+  });
+
+  /* ---------------------------------------------------------------- filtrer */
+
+  var champ = $("#chercher");
+  var filtres = { texte: "", sansCv: false, prets: false };
+
+  function appliquer() {
+    var vues = 0;
+    $$(".carte").forEach(function (c) {
+      var aDoc = !$(".etiquette--a-rediger", c);
+      var ok = (!filtres.texte || c.dataset.cherche.indexOf(filtres.texte) !== -1)
+            && (!filtres.sansCv || !aDoc)
+            && (!filtres.prets || aDoc);
+      c.hidden = !ok;
+      if (ok) vues++;
+    });
+    var d = $("#decompte");
+    if (d) d.textContent = vues + (vues > 1 ? " candidatures" : " candidature")
+                         + (filtres.texte || filtres.sansCv || filtres.prets ? " affichées" : "");
+  }
+
+  if (champ) {
+    champ.addEventListener("input", function () {
+      filtres.texte = champ.value.trim().toLowerCase();
+      appliquer();
+    });
+  }
+  [["#f-sans-cv", "sansCv"], ["#f-prets", "prets"]].forEach(function (paire) {
+    var b = $(paire[0]);
+    if (!b) return;
+    b.addEventListener("click", function () {
+      filtres[paire[1]] = !filtres[paire[1]];
+      b.setAttribute("aria-pressed", String(filtres[paire[1]]));
+      if (paire[1] === "sansCv" && filtres.sansCv) { filtres.prets = false; $("#f-prets").setAttribute("aria-pressed", "false"); }
+      if (paire[1] === "prets" && filtres.prets) { filtres.sansCv = false; $("#f-sans-cv").setAttribute("aria-pressed", "false"); }
+      appliquer();
+    });
+  });
+})();

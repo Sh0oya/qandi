@@ -1,0 +1,262 @@
+/* =============================================================================
+   L'atelier — le systeme de design de Qandi
+   =============================================================================
+
+   Une regle tient tout le reste : rien n'a de couleur pour faire joli. Si deux
+   choses partagent une teinte, c'est qu'elles parlent de la meme chose.
+
+     avocat     l'avancement : le match, l'etape franchie, le bol qui se remplit
+     turquoise  la trajectoire a deux ans
+     moutarde   ce qui attend : une relance, une redaction en cours, la file
+     terre      le refus, le plafond, la limite
+
+   Les ratios de contraste en commentaire sont mesures, pas estimes.
+   ========================================================================== */
+
+:root {
+  /* --- le fond, l'encre, et rien entre les deux --- */
+  --papier:      #f4f0e2;
+  --carte:       #fdfaf0;
+  --creux:       #ece7d5;
+  --filet:       #e5e0cd;   /* decoratif seulement, jamais une frontiere de controle */
+  --bord:        #8a8674;   /* 3.2 sur papier : le contour de ce qui se touche */
+  --encre:       #2f322a;   /* 11.4 */
+  --encre-2:     rgba(47, 50, 42, .70);   /* 4.7 — il n'y a pas de troisieme gris */
+  --sombre:      #2e372c;
+
+  /* --- avocat : l'avancement --- */
+  --avocat:      #8fae74;   /* 5.3 sous l'encre — il peut porter du texte */
+  --avocat-fonce:#456135;   /* 6.1 sur papier — le seul qui agit */
+  --avocat-pale: #e6eddc;   /* 10.9 */
+  --avocat-mi:   #bcd3a5;
+
+  /* --- turquoise : la trajectoire --- */
+  --turquoise:      #6bb3ad;  /* 5.4 */
+  --turquoise-fonce:#316f6a;  /* 5.1 */
+  --turquoise-pale: #dfeeeb;  /* 10.9 */
+
+  /* --- moutarde : ce qui attend --- */
+  --moutarde:      #e0b15e;   /* 6.6 */
+  --moutarde-fonce:#8a6220;   /* 4.8 */
+  --moutarde-pale: #f7e9cd;   /* 10.9 */
+
+  /* --- terre : le refus --- */
+  --terre:      #c98a6d;      /* 4.6 */
+  --terre-fonce:#94583f;      /* 4.9 */
+  --terre-pale: #f4e2d8;      /* 10.4 */
+
+  /* --- typographie --- */
+  --serif: 'Newsreader', Georgia, 'Times New Roman', serif;
+  --sans:  'Hanken Grotesk', 'Segoe UI', -apple-system, Helvetica, Arial, sans-serif;
+  --mono:  'DM Mono', ui-monospace, Consolas, 'Courier New', monospace;
+
+  /* Rien ne descend sous 11.5 px. Les libelles qui portaient le sens etaient
+     a 9.5 px dans la version precedente, dans la couleur la plus faible. */
+  --t-xs: 11.5px;  --t-sm: 13px;    --t-base: 15px;  --t-md: 16px;
+  --t-lg: 21px;    --t-xl: 25px;    --t-2xl: 30px;   --t-3xl: 42px;
+
+  /* --- le contour tremble : quatre rayons par coin, en abscisse et en ordonnee.
+         Le rectangle n'est plus juste, et personne ne saurait dire pourquoi. --- */
+  --r-controle: 13px 15px 12px 14px / 14px 12px 15px 13px;
+  --r-carte:    18px 22px 16px 20px / 20px 16px 22px 18px;
+  --r-carte-b:  20px 16px 22px 18px / 16px 22px 18px 20px;
+  --r-panneau:  24px 28px 22px 26px / 26px 22px 28px 24px;
+  --r-panneau-b:26px 22px 28px 24px / 22px 28px 24px 26px;
+  --r-bol:      52% 48% 46% 54% / 46% 54% 48% 52%;
+  --r-bol-b:    48% 52% 54% 46% / 54% 46% 52% 48%;
+
+  /* --- deux elevations, chaudes et tres diffuses. Une ombre grise sur du
+         papier creme le salit. --- */
+  --ombre:    0 1px 2px rgba(47,50,42,.04), 0 8px 22px rgba(47,50,42,.06);
+  --ombre-h:  0 2px 6px rgba(47,50,42,.06), 0 16px 38px rgba(47,50,42,.12);
+
+  /* --- trois courbes, pas une de plus --- */
+  --calme:      220ms cubic-bezier(.22, .61, .36, 1);   /* tout l'ordinaire */
+  --ressort:    420ms cubic-bezier(.2, 1.32, .3, 1);    /* tout ce qui atterrit */
+  --battement:  420ms ease-in-out;                       /* le fouet, et rien d'autre */
+}
+
+/* Le soir : les teintes s'eclaircissent, les roles ne bougent pas. Le fond
+   n'est pas noir mais vert profond — sur un ecran, le noir pur fatigue autant
+   qu'un blanc pur. Le clair reste le defaut : la preference systeme est
+   volontairement ignoree, comme dans la version precedente. */
+[data-theme="sombre"] {
+  --papier: #191d18;  --carte: #232821;  --creux: #1e231d;
+  --filet:  #2b342a;  --bord:  #737771;
+  --encre:  #eae5d6;  --encre-2: rgba(234,229,214,.74);  --sombre: #12150f;
+
+  --avocat: #a7c48c;  --avocat-fonce: #a7c48c;  --avocat-pale: #2a3324;  --avocat-mi: #6f8a58;
+  --turquoise: #7fc4be;  --turquoise-fonce: #7fc4be;  --turquoise-pale: #1f302e;
+  --moutarde: #eecb8e;   --moutarde-fonce: #eecb8e;   --moutarde-pale: #33291a;
+  --terre: #dfa98a;      --terre-fonce: #dfa98a;      --terre-pale: #33231b;
+}
+
+/* ============================ le grain du papier ========================== */
+
+body {
+  margin: 0;
+  background: var(--papier);
+  color: var(--encre);
+  font: 400 var(--t-base)/1.6 var(--sans);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+body::after {
+  content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 90;
+  opacity: .38; mix-blend-mode: multiply;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='g'><feTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='4' stitchTiles='stitch'/></filter><rect width='180' height='180' filter='url(%23g)' opacity='0.32'/></svg>");
+}
+[data-theme="sombre"] body::after { mix-blend-mode: screen; opacity: .22; }
+
+[hidden] { display: none !important; }
+
+h1, h2, h3 { font-family: var(--serif); font-weight: 400; margin: 0; }
+a { color: var(--avocat-fonce); text-decoration: none; }
+a:hover { color: var(--encre); }
+
+/* L'anneau de focus est en encre, pas en couleur : aucune des quatre teintes
+   ne peut alors etre confondue avec un etat du contenu. */
+:focus-visible { outline: 2.5px solid var(--encre); outline-offset: 3px; }
+
+/* ============================== primitives =============================== */
+
+.panneau { background: var(--carte); border-radius: var(--r-panneau); box-shadow: var(--ombre); overflow: hidden; }
+.panneau--b { border-radius: var(--r-panneau-b); }
+
+/* Le fond hierarchise, jamais un trait. Chaque panneau porte un bandeau de sa
+   teinte, et l'ecran se lit sans qu'on le lise. */
+.bandeau { padding: 22px 28px 20px; background: var(--creux); }
+.bandeau--avocat    { background: var(--avocat-pale); }
+.bandeau--moutarde  { background: var(--moutarde-pale); }
+.bandeau--turquoise { background: var(--turquoise-pale); }
+.bandeau--terre     { background: var(--terre-pale); }
+.bandeau h2 { font-size: var(--t-xl); }
+.bandeau p  { margin: 5px 0 0; font-size: 14px; color: var(--encre-2); }
+
+.carte {
+  background: var(--carte); border-radius: var(--r-carte);
+  box-shadow: 0 1px 2px rgba(47,50,42,.04), 0 6px 16px rgba(47,50,42,.05);
+  padding: 17px 18px;
+  transition: box-shadow var(--calme), transform var(--calme);
+}
+.carte:nth-child(even) { border-radius: var(--r-carte-b); }
+
+/* --- ce qu'on touche : 44 px partout, souris comprise --- */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  min-height: 44px; padding: 0 20px; border: 0; cursor: pointer;
+  font: 500 14.5px var(--sans); border-radius: var(--r-controle); white-space: nowrap;
+  background: transparent; color: var(--encre);
+  transition: background var(--calme), color var(--calme), border-color var(--calme);
+}
+.btn--plein   { background: var(--avocat-fonce); color: var(--papier); }
+.btn--plein:hover { background: var(--encre); }
+.btn--contour { border: 1.5px solid var(--bord); }
+.btn--contour:hover { background: var(--creux); }
+.btn--terre   { color: var(--terre-fonce); }
+.btn--terre:hover { background: var(--terre-pale); }
+.btn[disabled] { background: var(--creux); color: var(--encre-2); cursor: not-allowed; }
+
+/* Les puces restent parfaitement rondes : c'est le seul endroit ou la forme ne
+   tremble pas, pour qu'on les distingue des cartes. */
+.puce {
+  display: inline-flex; align-items: center; gap: 9px; height: 34px; padding: 0 15px;
+  border-radius: 999px; background: var(--creux); font-size: 13.5px; color: var(--encre-2);
+  border: 0; cursor: pointer; font-family: var(--sans);
+  transition: background var(--calme), color var(--calme);
+}
+.puce[aria-pressed="true"] { background: var(--avocat-pale); color: var(--encre); }
+.puce--attente { background: var(--moutarde-pale); color: var(--encre); }
+
+.champ {
+  display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 18px;
+  background: var(--creux); border: 1.5px solid var(--bord); border-radius: 999px;
+}
+.champ input { flex: 1; border: 0; background: transparent; font: 400 14.5px var(--sans); color: var(--encre); }
+.champ input::placeholder { color: var(--encre-2); }
+.champ input:focus { outline: none; }
+.champ:focus-within { outline: 2.5px solid var(--encre); outline-offset: 3px; }
+
+/* --- le tag rond : la source en pastille. Neutre, parce qu'une source n'est
+       pas un etat. --- */
+.tag {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 30px; height: 30px; flex-shrink: 0;
+  background: var(--creux); border: 2px solid var(--bord); border-radius: var(--r-bol);
+  font: 600 var(--t-xs) var(--sans); color: var(--encre-2);
+}
+
+/* --- le bol : un disque imparfait qui se remplit. Pale et precede d'un tilde,
+       c'est une estimation et non une note. --- */
+.bol { position: relative; width: 42px; height: 42px; flex-shrink: 0; }
+.bol i { position: absolute; inset: 0; background: var(--creux); border-radius: var(--r-bol); }
+.bol b { position: absolute; inset: 5px; border-radius: var(--r-bol-b); background: var(--avocat-pale); }
+.bol span { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+            font: 400 13px var(--mono); font-variant-numeric: tabular-nums; }
+.bol--traj b   { background: var(--turquoise-pale); }
+.bol--plein b  { background: var(--avocat); }
+.bol--traj.bol--plein b { background: var(--turquoise); }
+.bol--estime span { color: var(--encre-2); }
+
+.mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.doux { color: var(--encre-2); }
+
+/* Le compteur ne clignote pas, il defile : on voit qu'il a change et dans quel
+   sens. Seul un chiffre QUI CHANGE roule — les compteurs se relisent toutes les
+   deux secondes, rejouer leur entree donnerait un clignotement permanent. */
+.rouleau { display: inline-block; height: 1.4em; overflow: hidden; vertical-align: bottom; }
+.rouleau > span { display: block; transition: transform 260ms cubic-bezier(.2, 1.15, .3, 1); }
+
+/* ============================ le mouvement =============================== */
+
+/* Tout ce qui atterrit : la carte qu'on repose, le retour qui monte, un
+   dialogue qui s'ouvre. Elle depasse de 6 % et revient. */
+@keyframes surgir {
+  0%   { transform: translateY(54px) scale(.95); opacity: 0; }
+  60%  { transform: translateY(-5px) scale(1.02); opacity: 1; }
+  80%  { transform: translateY(2px) scale(.999); }
+  100% { transform: translateY(0) scale(1); opacity: 1; }
+}
+.surgit { animation: surgir var(--ressort) both; }
+
+@keyframes attendre { 0%, 100% { opacity: .5; } 50% { opacity: 1; } }
+.squelette { background: var(--creux); border-radius: 999px; animation: attendre 1.9s ease-in-out infinite; }
+
+/* La carte en vol : elle se tasse, decolle, balance, puis retombe sur son
+   ressort. C'est le seul moment ou l'interface a le droit de rebondir. */
+.carte--saisie {
+  transform: scale(1.04) rotate(-1.6deg);
+  box-shadow: 0 8px 16px rgba(47,50,42,.10), 0 26px 50px rgba(47,50,42,.18);
+  transition: transform var(--calme), box-shadow var(--calme);
+}
+.carte--posee { animation: poser var(--ressort) both; }
+@keyframes poser {
+  0%   { transform: translateY(-14px) scale(1.04) rotate(1.2deg); }
+  55%  { transform: translateY(4px) scale(.99) rotate(-.4deg); }
+  100% { transform: translateY(0) scale(1) rotate(0); }
+}
+
+/* Le fouet : le seul mouvement de toute l'application qui se repete sans qu'on
+   ait rien fait, et il est enferme dans un cercle. */
+@keyframes fouetter { 0% { transform: rotate(-16deg); } 50% { transform: rotate(15deg) translateY(-3px); } 100% { transform: rotate(-16deg); } }
+.fouet { animation: fouetter var(--battement) infinite; transform-origin: 50% 0; }
+
+/* La mousse RESPIRE, elle ne monte pas. C'est ce qui rend l'attente honnete :
+   la duree reelle va de 50 s a 6 min, une barre qui se remplit mentirait. */
+@keyframes respirer { 0% { height: 46%; } 25% { height: 53%; } 50% { height: 44%; } 75% { height: 55%; } 100% { height: 46%; } }
+.mousse { animation: respirer 3.4s ease-in-out infinite; }
+
+/* Le segment glisse sans jamais se remplir. */
+@keyframes glisser { 0% { left: -34%; } 100% { left: 100%; } }
+.indetermine { position: relative; height: 5px; background: var(--creux); border-radius: 999px; overflow: hidden; }
+.indetermine > i { position: absolute; top: 0; bottom: 0; width: 34%; background: var(--moutarde); border-radius: 999px; animation: glisser 1.6s ease-in-out infinite; }
+
+/* Rien, si on le demande. Y compris le fouet, qui devient un bol immobile et
+   une ligne de texte : aucune information n'etait dans le mouvement seul. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: .01ms !important; animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important; scroll-behavior: auto !important;
+  }
+}

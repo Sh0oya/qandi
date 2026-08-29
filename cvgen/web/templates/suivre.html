@@ -1,0 +1,136 @@
+{% extends "base.html" %}
+{% block titre %}Suivre — Qandi{% endblock %}
+
+{% set teinte = {'reperee': 'papier', 'postulee': 'pale', 'entretien': 'mi', 'offre': 'plein'} %}
+
+{% block contenu %}
+<div class="outils">
+  <div class="outils__gauche">
+    <label class="champ" style="width: 296px;">
+      <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor"
+           stroke-width="1.6" stroke-linecap="round" aria-hidden="true" style="color: var(--encre-2);">
+        <circle cx="9" cy="9" r="5.5"></circle><path d="m13.3 13.3 3.2 3.2"></path>
+      </svg>
+      <input id="chercher" type="search" placeholder="Entreprise, poste, mot-clé"
+             aria-label="Filtrer les candidatures">
+    </label>
+    <button class="puce" id="f-sans-cv" aria-pressed="false">Sans CV
+      <span class="mono">{{ comptes.a_rediger }}</span></button>
+    <button class="puce" id="f-prets" aria-pressed="false">CV prêts
+      <span class="mono">{{ comptes.a_envoyer }}</span></button>
+  </div>
+  <div class="outils__droite">
+    <span class="doux" id="decompte">{{ total }} candidatures</span>
+    {% if refusees %}
+      <span class="doux">·</span>
+      <span class="doux">{{ refusees | length }} refusée{{ 's' if refusees | length > 1 }} de côté</span>
+    {% endif %}
+  </div>
+</div>
+
+<div class="tableau">
+  {% for etape in etapes %}
+    {% set cartes = colonnes[etape] %}
+    <section class="colonne" data-etape="{{ etape }}" aria-label="{{ libelle[etape] }}">
+
+      <div class="colonne__bandeau colonne__bandeau--{{ teinte[etape] }}">
+        <span class="pastille-etape pastille-etape--{{ teinte[etape] }}" aria-hidden="true"></span>
+        <h2>{{ libelle[etape] }}</h2>
+        <span class="mono colonne__compte">{{ cartes | length }}</span>
+      </div>
+
+      <div class="colonne__corps">
+        {% for c in cartes %}
+          <article class="carte" draggable="true" data-cle="{{ c.key }}"
+                   data-cherche="{{ (c.company ~ ' ' ~ c.job_title ~ ' ' ~ (c.location or '')) | lower }}">
+            <div class="carte__titre">
+              <div>
+                <div class="carte__entreprise">{{ c.company }}</div>
+                <div class="carte__poste">{{ c.job_title }}</div>
+              </div>
+              {% if not c.has_document %}
+                <span class="etiquette etiquette--a-rediger">à rédiger</span>
+              {% endif %}
+            </div>
+
+            <div class="carte__meta">
+              {% set p = pastille(c.source) %}
+              <span class="tag" title="{{ p[1] }}">{{ p[0] }}</span>
+              <span class="mono doux">{{ c.generated_at | jour }}{% if c.location %} · {{ c.location }}{% endif %}</span>
+            </div>
+
+            {% if c.score is not none or c.trajectory_score is not none %}
+            <div class="carte__notes">
+              {# Sans document, la note est une pre-evaluation et non un score :
+                 le tilde et le bol pale disent lequel des deux on regarde. #}
+              <span class="note">
+                <span class="bol {% if c.has_document %}bol--plein{% else %}bol--estime{% endif %}">
+                  <i></i><b></b><span>{% if not c.has_document %}≈{% endif %}{{ c.score if c.score is not none else '—' }}</span>
+                </span>
+                <span class="doux">match</span>
+              </span>
+              <span class="note">
+                <span class="bol bol--traj {% if c.has_document %}bol--plein{% else %}bol--estime{% endif %}">
+                  <i></i><b></b><span>{% if not c.has_document %}≈{% endif %}{{ c.trajectory_score if c.trajectory_score is not none else '—' }}</span>
+                </span>
+                <span class="doux">traj.</span>
+              </span>
+            </div>
+            {% endif %}
+
+            <div class="carte__actions">
+              {% if c.has_document %}
+                <a class="btn btn--contour" href="/fichier?cle={{ c.key | urlencode }}" target="_blank" rel="noopener">
+                  <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"
+                       stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M11 3h6v6"></path><path d="M17 3 9 11"></path>
+                    <path d="M15 12v4a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h4"></path>
+                  </svg>Le PDF
+                </a>
+              {% else %}
+                <button class="btn btn--plein" disabled title="La génération arrive à l'étape suivante">Rédiger</button>
+              {% endif %}
+
+              {# Le deplacement n'est jamais reserve au glisser : au clavier et au
+                 doigt, ce menu fait le meme trajet, avec le meme ressort. #}
+              <label class="deplacer">
+                <span class="deplacer__icone" aria-hidden="true">
+                  <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor"
+                       stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M10 4v12"></path><path d="M6 12l4 4 4-4"></path>
+                  </svg>
+                </span>
+                <select data-cle="{{ c.key }}" aria-label="Déplacer {{ c.company }} vers une autre étape">
+                  {% for e in etapes %}
+                    <option value="{{ e }}" {% if e == etape %}selected{% endif %}>{{ libelle[e] }}</option>
+                  {% endfor %}
+                  <option value="refusee">Refusée</option>
+                </select>
+              </label>
+
+              <button class="btn btn--icone btn--terre" data-ecarter="{{ c.key }}"
+                      data-nom="{{ c.company }}" aria-label="Écarter {{ c.company }}">
+                <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor"
+                     stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+                  <path d="M6 6l8 8M14 6l-8 8"></path>
+                </svg>
+              </button>
+            </div>
+          </article>
+        {% else %}
+          <div class="vide">
+            <span class="vide__bol" aria-hidden="true"></span>
+            <p class="vide__titre">
+              {% if etape == 'offre' %}Le bol attend.{% else %}Rien ici, pour l’instant.{% endif %}
+            </p>
+            <p class="vide__mot">
+              {% if etape == 'offre' %}C’est d’ici qu’elles sortiront.
+              {% else %}Fais glisser une carte, ou utilise son menu.{% endif %}
+            </p>
+          </div>
+        {% endfor %}
+      </div>
+    </section>
+  {% endfor %}
+</div>
+{% endblock %}
