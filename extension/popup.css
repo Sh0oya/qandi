@@ -77,6 +77,16 @@ body {
   color: var(--encre);
   font: 400 14px/1.55 var(--sans);
   -webkit-font-smoothing: antialiased;
+
+  /* MESURE, PAS INTUITION. Un intitule long sans espace — « Responsable De La
+     Transformation Numerique... » ecrit en CamelCase par un ATS — faisait passer
+     la fenetre de 360 a 804 px. Chrome dimensionne le popup sur son contenu
+     jusqu'a 800 px de large : le resultat etait une fenetre monstrueuse.
+     « anywhere » et pas « break-word » : seul le premier ramene la largeur
+     minimale du contenu a zero, donc seul le premier empeche le conteneur de
+     grandir. Trois elements cedaient — le titre, la ligne d'entreprise, et le
+     texte de provenance. */
+  overflow-wrap: anywhere;
 }
 
 /* --------------------------------------------------------------- l'en-tete */
@@ -160,13 +170,20 @@ body {
   color: var(--encre); background: var(--creux);
 }
 
+/* Plafonne en HAUTEUR aussi : un popup Chrome monte a 600 px et pas plus. Un
+   intitule de 200 signes poussait « Capturer » hors de la fenetre, sans barre de
+   defilement pour aller le chercher. */
 .offre__titre {
   margin: 0;
   font: 400 20px/1.24 var(--serif); letter-spacing: -.01em;
   text-wrap: balance;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3;
+  overflow: hidden;
 }
 .offre__meta {
   margin: 0; font-size: 12.5px; color: var(--encre-2);
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+  overflow: hidden;
 }
 
 .dit { margin: 0; font-size: 13px; line-height: 1.5; color: var(--encre-2); }
