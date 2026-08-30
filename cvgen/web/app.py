@@ -519,7 +519,11 @@ def run(port: int | None = None) -> None:
     import uvicorn
 
     p = port or (config.port + 1)
-    print(f"  Qandi  ->  http://127.0.0.1:{p}/suivre?token={config.token}")
+    # flush : sans lui, la seule ligne qui donne la cle reste dans le tampon des
+    # que la sortie n'est pas un terminal — un lancement par script ou par
+    # service n'affiche alors rien, et la page de refus promet pourtant qu'elle
+    # s'affiche au demarrage.
+    print(f"  Qandi  ->  http://127.0.0.1:{p}/suivre?token={config.token}", flush=True)
     uvicorn.run(app, host="127.0.0.1", port=p, log_level="warning")
 
 
