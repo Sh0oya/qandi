@@ -253,48 +253,158 @@
    empecherait de saisir la carte par son titre pour la glisser. */
 .carte__titre { cursor: pointer; }
 
-/* ============================================================ le depot de CV
+/* ================================================================= le profil
 
-   Une proposition n'est pas un fait. Tout ce bloc existe pour que la difference
-   se voie : chaque element montre la phrase du document dont il sort, et ce qui
-   n'a pas pu etre retrouve passe avant le reste.
+   La page ou l'on relit ce qu'un modele a extrait d'un CV. Tout y sert une seule
+   idee : distinguer ce qui est ETAYE de ce qui ne l'est pas. La citation est
+   donc le composant central, pas une note de bas de page.
    ========================================================================== */
 
-.depot__item {
-  padding: 14px 0;
-  border-bottom: 1px solid var(--filet);
+.profil {
+  max-width: 900px; margin: 46px auto 90px; padding: 0 36px;
+  display: flex; flex-direction: column; gap: 22px;
+}
+.profil h1 { font-size: var(--t-3xl); line-height: 1.14; }
+.profil__mot { margin: 12px 0 0; font-size: 16px; line-height: 1.7; color: var(--encre-2); max-width: 62ch; }
+.profil__mot b { color: var(--encre); }
+
+.profil__accueil .panneau__corps { padding: 42px 40px 46px; }
+.profil__accueil .btn { margin-top: 22px; }
+
+/* ------------------------------------------------------------- l'en-tete */
+
+.profil__tete {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto;
+  gap: 30px; align-items: start;
+  padding: 4px 4px 6px;
+}
+.profil__qui { min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.profil__titre { margin: 0; font-family: var(--serif); font-style: italic;
+                 font-size: var(--t-lg); color: var(--encre-2); }
+.profil__contact { margin: 4px 0 0; font-size: 13px; overflow-wrap: anywhere; }
+.profil__source { margin: 10px 0 0; font-size: 13.5px; }
+
+/* Le releve : quatre nombres, lus avant tout le reste. Ce ne sont pas des notes,
+   donc surtout pas des bols — le bol veut dire « sur 100 ». */
+.releve { display: flex; flex-wrap: wrap; gap: 10px; margin: 0; }
+.releve__case {
+  display: flex; flex-direction: column-reverse; align-items: center; gap: 2px;
+  min-width: 92px; padding: 13px 15px 11px;
+  background: var(--creux); border-radius: var(--r-carte);
+}
+.releve__case:nth-child(even) { border-radius: var(--r-carte-b); }
+.releve__case dt { font-size: 12px; color: var(--encre-2); text-align: center; }
+.releve__case dd {
+  margin: 0; font-family: var(--serif); font-size: 30px; line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+.releve__case--attente { background: var(--moutarde-pale); }
+.releve__case--sur     { background: var(--avocat-pale); }
+.releve__case--sur dd  { color: var(--avocat-fonce); }
+.releve__case--refus   { background: var(--terre-pale); }
+.releve__case--refus dd{ color: var(--terre-fonce); }
+
+/* Quand rien ne manque, le dire vaut autant que signaler ce qui manque. */
+.profil__sceau {
+  display: flex; align-items: center; gap: 11px; margin: 0;
+  padding: 13px 20px; background: var(--avocat-pale);
+  border-radius: var(--r-controle); font-size: 14.5px;
+}
+.profil__sceau span { color: var(--avocat-fonce); font-weight: 700; }
+
+/* ------------------------------------------------------- le fil des postes */
+
+/* Une carriere se lit comme une suite, pas comme une pile de blocs. Le trait
+   vertical fait ce travail sans qu'on ecrive « puis ». */
+/* Le noeud deborde de 8 px a gauche du trait : sans cette marge il se faisait
+   couper par le bord du panneau. */
+.fil { list-style: none; margin: 0; padding: 0 0 0 9px; }
+.fil__etape {
+  position: relative; padding: 0 0 26px 26px;
+  border-left: 2px solid var(--filet);
   display: flex; flex-direction: column; gap: 7px;
 }
-.depot__item:last-child { border-bottom: 0; padding-bottom: 0; }
-.depot__item h3 { font-size: 16px; font-weight: 600; }
-.depot__item p { margin: 0; }
-
-.depot__liste, .depot__questions {
-  margin: 0; padding-left: 1.15rem;
-  display: flex; flex-direction: column; gap: 7px;
-  color: var(--encre-2); font-size: 14.5px;
+.fil__etape:last-child { padding-bottom: 0; border-left-color: transparent; }
+.fil__etape::before {
+  content: ""; position: absolute; left: -8px; top: 5px;
+  width: 14px; height: 14px; border-radius: var(--r-bol);
+  background: var(--carte); border: 2.5px solid var(--avocat);
 }
-.depot__liste { list-style: none; padding-left: 0; }
-.depot__liste li::before { content: "— "; color: var(--bord); }
-.depot__questions li { padding-left: 4px; }
-.depot__questions li::marker { color: var(--avocat-fonce); font-weight: 600; }
+.fil__dates { margin: 0; font-size: 12.5px; color: var(--encre-2); }
+.fil__etape h3 { margin: 0; font-size: 17px; font-weight: 600; }
+.fil__ou { margin: 0; font-family: var(--serif); font-style: italic; font-size: 16px; }
 
-.depot__tags { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; }
+/* ---------------------------------------------------------- les questions */
 
-/* La citation est ce qui distingue un releve d'une invention : elle se lit comme
-   une piece a conviction, pas comme du contenu. */
-.depot__citation {
-  margin: 4px 0 0;
-  padding: 9px 13px;
-  background: var(--creux);
-  border-radius: var(--r-controle);
-  font-size: 13.5px; line-height: 1.5; color: var(--encre-2);
-  font-style: italic;
+.questions { margin: 14px 0 0; padding-left: 0; list-style: none;
+             display: flex; flex-direction: column; gap: 10px; counter-reset: q; }
+.questions li {
+  position: relative; padding: 12px 16px 12px 46px;
+  background: var(--moutarde-pale); border-radius: var(--r-controle);
+  font-size: 15px; line-height: 1.55;
+}
+.questions li::before {
+  counter-increment: q; content: counter(q);
+  position: absolute; left: 15px; top: 12px;
+  font-family: var(--mono); font-size: 13px; color: var(--moutarde-fonce);
+}
+
+/* ----------------------------------------------------------- les chiffres */
+
+/* Ils sont l'actif du produit : la liste de ce qui est prouve. Ils se montrent
+   donc comme des pieces, chacune avec sa provenance. */
+.preuves { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: 14px; }
+.preuve {
+  background: var(--creux); border-radius: var(--r-carte);
+  padding: 16px 18px; display: flex; flex-direction: column; gap: 5px;
+}
+.preuve:nth-child(even) { border-radius: var(--r-carte-b); }
+.preuve__chiffre { margin: 0; font-size: 20px; line-height: 1.25; color: var(--turquoise-fonce); }
+.preuve__quoi { margin: 0; font-size: 14px; color: var(--encre-2); }
+
+/* ----------------------------------------------------------- la citation */
+
+/* Le serif italique est la voix de la marge dans ce systeme. Une citation n'est
+   pas du contenu : c'est la piece qui prouve le contenu, et elle doit se lire
+   comme telle. */
+.citation {
+  margin: 6px 0 0; padding: 2px 0 2px 14px;
+  border-left: 3px solid var(--avocat-mi);
+  font-family: var(--serif); font-style: italic;
+  font-size: 14.5px; line-height: 1.55; color: var(--encre-2);
   overflow-wrap: anywhere;
 }
-.depot__citation::before { content: "« "; }
-.depot__citation::after  { content: " »"; }
+.citation::before { content: "« "; }
+.citation::after  { content: " »"; }
+.citation--serre { font-size: 13.5px; border-left-color: var(--turquoise); }
+
+/* ------------------------------------------------------------- le commun */
+
+.depot__item {
+  padding: 15px 0; border-bottom: 1px solid var(--filet);
+  display: flex; flex-direction: column; gap: 5px;
+}
+.depot__item:first-child { padding-top: 4px; }
+.depot__item:last-child { border-bottom: 0; padding-bottom: 0; }
+.depot__item h3 { margin: 0; font-size: 16px; font-weight: 600; }
+.depot__item p { margin: 0; }
+
+.depot__liste { margin: 4px 0 0; padding-left: 0; list-style: none;
+                display: flex; flex-direction: column; gap: 6px;
+                color: var(--encre-2); font-size: 14.5px; line-height: 1.55; }
+.depot__liste li { padding-left: 16px; text-indent: -16px; }
+.depot__liste li::before { content: "— "; color: var(--bord); }
+
+.depot__tags { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 0; }
 
 /* Une technologie n'est pas une source : elle a un nom, pas deux lettres, donc
    elle ne peut pas tenir dans la pastille ronde de 30 px. */
 .etiquette--neutre { background: var(--creux); color: var(--encre-2); }
+
+.profil__pied { margin: 4px 0 0; padding: 0 4px; font-size: 13.5px; }
+
+@media (max-width: 720px) {
+  .profil { padding: 0 20px; margin-top: 28px; }
+  .profil__tete { grid-template-columns: 1fr; gap: 20px; }
+  .releve__case { flex: 1 1 84px; min-width: 0; }
+}
