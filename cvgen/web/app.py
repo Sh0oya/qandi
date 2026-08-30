@@ -457,7 +457,14 @@ def ajouter(corps: Lien, jeton: str = Depends(jeton_ok)):
         # Le refus porte le geste exact qui le remplace : il doit arriver a
         # l'utilisateur tel quel, pas se transformer en 500 opaque.
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    return {"ajoutee": offre.as_dict()}
+
+    # LE CORPS DISTANT NE REVIENT PAS AU CLIENT. as_dict() rend tout __dict__, dont
+    # `description` : jusqu'a 40 000 caracteres de la page lue partaient dans cette
+    # reponse. C'est ce qui faisait la difference entre une SSRF aveugle et une SSRF
+    # reflechie — la seconde se lit depuis un navigateur. L'interface n'affiche que
+    # le nom de l'entreprise ; elle n'a jamais eu besoin du reste.
+    lu = offre.as_dict()
+    return {"ajoutee": {c: lu.get(c) for c in ("id", "company", "title", "location", "url", "source")}}
 
 
 class Offre(BaseModel):

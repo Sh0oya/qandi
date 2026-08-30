@@ -431,7 +431,13 @@ def _handler(state: _State, config: Config):
                         self._reply(422, {"error": str(exc)}, cors=False)
                         return
                     say(f"          veille | ajoutee par lien : {offer.company} - {offer.title[:50]}")
-                    self._reply(200, {"added": offer.as_dict()}, cors=False)
+                    # Meme raison que sur /api/veille/ajouter du nouveau serveur :
+                    # as_dict() emporte `description`, c'est-a-dire le corps de la
+                    # page lue. Les deux serveurs partagent le meme puits reseau, ils
+                    # doivent partager la meme retenue.
+                    lu = offer.as_dict()
+                    self._reply(200, {"added": {c: lu.get(c) for c in (
+                        "id", "company", "title", "location", "url", "source")}}, cors=False)
                     return
 
                 if action in ("ignore", "restore"):

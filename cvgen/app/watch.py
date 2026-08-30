@@ -28,6 +28,7 @@ import json
 import re
 import urllib.error
 import urllib.parse
+import socket
 import urllib.request
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -35,6 +36,7 @@ from html import unescape
 from pathlib import Path
 
 from cvgen.adapters import offers as connectors
+from cvgen.core.adresse import adresse_publique, scheme_permis
 from cvgen.settings import OUT_DIR, PROFILE_JSON
 
 from . import applications as _apps
@@ -157,27 +159,108 @@ def load_config() -> dict:
 # ------------------------------------------------------------------ recuperation
 
 
-def _get(url: str, timeout: int = 25) -> str:
-    """Lit une page d'offre dont l'utilisateur a fourni le lien.
+# Un serveur ne lit pas 400 Mo parce qu'une page le lui propose. Une offre d'emploi
+# tient tres large dans 2 Mo ; la description est de toute facon coupee a 40 000
+# caracteres juste apres.
+MAX_OCTETS = 2 * 1024 * 1024
 
-    Chemin *push* uniquement : appele depuis « Ajouter une offre par son lien ». Aucune
-    boucle automatique ne passe par ici, et l'agent s'identifie honnetement plutot que
-    de se faire passer pour un navigateur.
+# Assez pour les redirections legitimes (http vers https, apex vers www, suivi de
+# campagne), trop peu pour promener le serveur.
+MAX_SAUTS = 5
+
+
+class _SansRedirection(urllib.request.HTTPRedirectHandler):
+    """Coupe le suivi automatique : on veut examiner CHAQUE saut.
+
+    C'etait le trou principal. urlopen suit jusqu'a dix redirections tout seul, et
+    aucune des validations d'entree n'etait rejouee sur les sauts 2 a 10 : il
+    suffisait qu'une page publique reponde « Location: http://169.254.169.254/... »
+    pour que le serveur y aille. Le refus de LinkedIn tombait par le meme chemin.
     """
-    request = urllib.request.Request(url, headers={
-        "User-Agent": UA,
-        "Accept": "text/html,application/xhtml+xml",
-        "Accept-Language": "fr-FR,fr;q=0.9,en;q=0.8",
-    })
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def _verifier(url: str) -> None:
+    """Refuse une URL qui sort du web public. Leve, ou ne rend rien.
+
+    La verification porte sur TOUTES les adresses derriere le nom : un nom qui rend a
+    la fois une adresse publique et une adresse privee passerait sinon sur la
+    premiere, et la connexion pourrait partir sur la seconde.
+    """
+    morceaux = urllib.parse.urlsplit(url)
+    if not scheme_permis(morceaux.scheme):
+        raise ScoutError("ce n'est pas un lien valide, il doit commencer par https://")
+
+    hote = morceaux.hostname
+    if not hote:
+        raise ScoutError("ce lien n'a pas de domaine lisible")
+
+    port = morceaux.port or (443 if morceaux.scheme.lower() == "https" else 80)
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
-            return response.read().decode("utf-8", errors="replace")
-    except urllib.error.HTTPError as exc:
-        if exc.code == 429:
-            raise ScoutError("le site limite le debit (429). Reessaie dans quelques minutes.")
-        raise ScoutError(f"HTTP {exc.code} en lisant {urllib.parse.urlparse(url).netloc}")
-    except urllib.error.URLError as exc:
-        raise ScoutError(f"reseau indisponible : {exc.reason}")
+        infos = socket.getaddrinfo(hote, port, proto=socket.IPPROTO_TCP)
+    except socket.gaierror:
+        raise ScoutError("ce domaine est introuvable") from None
+
+    for famille, _type, _proto, _nom, adresse in infos:
+        if not adresse_publique(adresse[0]):
+            # On ne dit pas CE qu'on a trouve : le message serait un scanner de
+            # reseau interne a lui tout seul.
+            raise ScoutError("ce lien ne pointe pas vers le web public")
+
+
+def _get(url: str, timeout: int = 25) -> str:
+    """Lit une page d'offre dont le lien vient de l'exterieur.
+
+    DEUX CHEMINS Y MENENT, ET LE SECOND N'EXIGE AUCUN CLIC. Le premier est « Ajouter
+    une offre par son lien ». Le second est `fetch_description`, qui relit l'URL
+    stockee d'une offre quand sa description est trop courte — or cette URL vient du
+    champ `absolute_url` / `hostedUrl` / `urlOrigine` d'une API tierce, c'est-a-dire
+    d'un texte que remplit l'employeur. La passe de pre-evaluation la suit toute
+    seule. Le garde ne pouvait donc pas vivre dans la route.
+    """
+    ouvreur = urllib.request.build_opener(_SansRedirection)
+    vus = []
+
+    for saut in range(MAX_SAUTS + 1):
+        _verifier(url)                       # a l'aller ET a chaque redirection
+        if url in vus:
+            raise ScoutError("ce lien tourne en rond")
+        vus.append(url)
+
+        request = urllib.request.Request(url, headers={
+            "User-Agent": UA,
+            "Accept": "text/html,application/xhtml+xml",
+            "Accept-Language": "fr-FR,fr;q=0.9,en;q=0.8",
+        })
+        try:
+            with ouvreur.open(request, timeout=timeout) as reponse:
+                brut = reponse.read(MAX_OCTETS + 1)
+                if len(brut) > MAX_OCTETS:
+                    raise ScoutError("cette page est trop lourde pour etre lue")
+                return brut.decode("utf-8", errors="replace")
+        except urllib.error.HTTPError as exc:
+            if exc.code in (301, 302, 303, 307, 308):
+                suite = exc.headers.get("Location")
+                if not suite:
+                    raise ScoutError("le site redirige sans dire vers ou") from None
+                url = urllib.parse.urljoin(url, suite)
+                continue
+            if exc.code == 429:
+                raise ScoutError(
+                    "le site limite le debit (429). Reessaie dans quelques minutes."
+                ) from None
+            raise ScoutError(
+                f"HTTP {exc.code} en lisant {urllib.parse.urlsplit(url).hostname}"
+            ) from None
+        except urllib.error.URLError:
+            # `exc.reason` distinguait connexion refusee, hote inconnu et delai
+            # depasse : c'etait un scanner de ports rendu au client. Le detail reste
+            # dans la trace du serveur, il ne remonte plus.
+            raise ScoutError("ce site est injoignable") from None
+
+    raise ScoutError("le site redirige trop de fois")
 
 
 def _clean(text: str) -> str:
@@ -218,8 +301,9 @@ def from_url(url: str) -> Offer:
     une page carriere, un lien recu par mail.
     """
     url = str(url or "").strip()
-    if not url.startswith(("http://", "https://")):
-        raise ScoutError("ce n'est pas un lien valide, il doit commencer par https://")
+    # Le scheme et l'adresse sont verifies dans _get, a l'aller comme sur chaque
+    # redirection. Les tester ici en plus donnerait l'illusion que c'est ici que ca
+    # se joue, et le prochain chemin d'appel oublierait de le faire.
 
     # LinkedIn interdit explicitement aux outils automatises de copier ses pages
     # (User Agreement 8.2, qui nomme les extensions de navigateur). On ne lit donc
