@@ -22,6 +22,9 @@ que le *modele* soit juste : le remplacer par une table ne changera que `_load`/
 from __future__ import annotations
 
 import json
+import os
+import shutil
+import threading
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 
@@ -104,13 +107,41 @@ class Application:
 # --------------------------------------------------------------------- stockage
 
 
+class MagasinIllisible(RuntimeError):
+    """Le fichier existe mais ne se lit pas. On refuse de continuer.
+
+    C'est deliberement une exception et non une liste vide. Avant, un fichier
+    abime etait rattrape et rendu comme « aucune candidature » — et la premiere
+    ecriture qui suivait gravait ce vide par-dessus les donnees. Un octet de
+    travers effacait tout, en silence.
+
+    Un magasin qui refuse de s'ouvrir est reparable. Un magasin qui s'ouvre vide
+    ne l'est pas.
+    """
+
+
+# Le cycle lire-modifier-ecrire n'est pas atomique, et les routes FastAPI sont
+# declarees en `def` : Starlette les execute donc dans un pool de threads, en
+# parallele. Deux deplacements de cartes simultanes se relisaient l'un l'autre et
+# l'un des deux etait perdu.
+_verrou = threading.RLock()
+
+
 def _load_raw() -> list[dict]:
     if not STORE.exists():
         return []
     try:
-        data = json.loads(STORE.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, OSError):
-        return []
+        brut = STORE.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise MagasinIllisible(f"{STORE} est illisible : {exc}") from exc
+    try:
+        data = json.loads(brut)
+    except json.JSONDecodeError as exc:
+        raise MagasinIllisible(
+            f"{STORE} n'est pas un JSON valide (ligne {exc.lineno}). "
+            f"Une copie de la version precedente existe peut-etre sous "
+            f"{STORE.name}{_SUFFIXE_COPIE}. Rien n'a ete ecrit."
+        ) from exc
     return data.get("applications", []) if isinstance(data, dict) else []
 
 
@@ -128,52 +159,83 @@ def load() -> list[Application]:
     return out
 
 
+_SUFFIXE_COPIE = ".precedent"
+
+
 def save(applications: list[Application]) -> None:
+    """Ecrit le magasin sans jamais laisser un fichier a moitie ecrit.
+
+    ECRITURE ATOMIQUE. write_text tronque le fichier PUIS ecrit : un plantage, un
+    disque plein ou une seconde ecriture pendant ce laps laissaient un JSON
+    coupe au milieu. On ecrit a cote, on remplace d'un coup — os.replace est
+    atomique sur Windows comme sur POSIX.
+
+    UNE COPIE DE LA VERSION PRECEDENTE. Un remplacement atomique protege de la
+    troncature, pas d'une erreur de logique qui ecrirait des donnees fausses. La
+    copie coute une ecriture de plus sur une operation rare, et elle a deja une
+    raison d'exister : le magasin porte des mois de travail.
+    """
     STORE.parent.mkdir(parents=True, exist_ok=True)
-    STORE.write_text(
-        json.dumps({"applications": [a.as_dict() for a in applications],
-                    "saved_at": datetime.now().isoformat(timespec="seconds")},
-                   ensure_ascii=False, indent=1),
-        encoding="utf-8",
+    charge = json.dumps(
+        {"applications": [a.as_dict() for a in applications],
+         "saved_at": datetime.now().isoformat(timespec="seconds")},
+        ensure_ascii=False, indent=1,
     )
+
+    with _verrou:
+        if STORE.exists():
+            try:
+                shutil.copy2(STORE, STORE.with_name(STORE.name + _SUFFIXE_COPIE))
+            except OSError:
+                pass          # une copie ratee ne doit pas empecher l'ecriture
+
+        provisoire = STORE.with_name(STORE.name + ".en-cours")
+        provisoire.write_text(charge, encoding="utf-8")
+        os.replace(provisoire, STORE)
 
 
 def upsert(application: Application) -> None:
-    toutes = load()
-    for i, existante in enumerate(toutes):
-        if existante.id == application.id:
-            toutes[i] = application
-            break
-    else:
-        toutes.append(application)
-    save(toutes)
+    # Le verrou couvre la LECTURE ET l'ecriture : le proteger seulement a
+    # l'ecriture ne servirait a rien, c'est la relecture entre les deux qui perd
+    # la modification de l'autre.
+    with _verrou:
+        toutes = load()
+        for i, existante in enumerate(toutes):
+            if existante.id == application.id:
+                toutes[i] = application
+                break
+        else:
+            toutes.append(application)
+        save(toutes)
 
 
 def set_stage(ids: list[str], stage: str) -> dict:
     if stage not in STAGES:
         raise ValueError(f"etape inconnue : {stage}")
-    toutes = load()
-    vises = set(ids)
-    change = 0
-    for a in toutes:
-        if a.id in vises:
-            a.stage = stage
-            a.stage_at = datetime.now().isoformat(timespec="seconds")
-            change += 1
-    save(toutes)
-    return {"changed": change, "counts": counts()}
+    with _verrou:
+        toutes = load()
+        vises = set(ids)
+        change = 0
+        for a in toutes:
+            if a.id in vises:
+                a.stage = stage
+                a.stage_at = datetime.now().isoformat(timespec="seconds")
+                change += 1
+        save(toutes)
+        return {"changed": change, "counts": counts()}
 
 
 def archive(ids: list[str], archived: bool = True) -> dict:
-    toutes = load()
-    vises = set(ids)
-    change = 0
-    for a in toutes:
-        if a.id in vises:
-            a.archived = archived
-            change += 1
-    save(toutes)
-    return {"changed": change, "counts": counts()}
+    with _verrou:
+        toutes = load()
+        vises = set(ids)
+        change = 0
+        for a in toutes:
+            if a.id in vises:
+                a.archived = archived
+                change += 1
+        save(toutes)
+        return {"changed": change, "counts": counts()}
 
 
 def counts() -> dict:
