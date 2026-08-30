@@ -4,7 +4,7 @@
 Il n'existe pas pour documenter : il existe pour qu'on n'oublie rien et qu'on ne
 refasse pas deux fois un arbitrage déjà tranché.*
 
-**État au 30 août 2026** — 114 tests Python, 22 tests Node. Schéma Supabase appliqué ; reprise prête, pas encore jouée.
+**État au 30 août 2026** — 114 tests Python, 22 tests Node. Données en base, isolation prouvée. L'application, elle, lit toujours le JSON local.
 Cinq écrans, une extension, un dépôt de CV. Mono-utilisateur.
 
 Légende : `[ ]` à faire · `[~]` en cours · `[x]` fait · `[!]` bloqué sur quelqu'un d'autre
@@ -36,10 +36,10 @@ Légende : `[ ]` à faire · `[~]` en cours · `[x]` fait · `[!]` bloqué sur q
 - [x] **Le noyau ne cherche plus le profil de personne** — `core/` n'atteint plus `app/`
 - [x] **Cible de carrière sortie du code** — un second utilisateur n'est plus noté contre la trajectoire de Mathieu
 - [x] **Ancien serveur supprimé** — plus d'écriture concurrente entre processus
-- [ ] **Identité des candidatures** — 58 des 105 `id` sont des chemins de fichier *contenant le nom de la personne*, et ils apparaissent dans les URL. Ils deviennent opaques. Migration en un coup
+- [x] **Identité des candidatures** — les 113 portent un uuid, et le document est rangé sous `<uid>/<uuid>.pdf`. Le patronyme ne survit ni dans l'identifiant ni dans la clé de stockage
 - [x] **Supabase : schéma + RLS** — `supabase/001_socle.sql`, appliqué sur le projet le 30/08. Relu sous trois angles : 30 trouvailles, 19 retenues
 - [ ] **Authentification** — remplace le jeton unique global. `jeton_ok` n'est pas durcissable, il est à jeter
-- [~] **Migration des 105 candidatures** et des 58 PDF — `supabase/reprise.py` écrit et vérifié à blanc (113 lignes, 58 documents, 95 questions typées). Attend les clés dans `.env`
+- [x] **Migration faite** — 113 candidatures (dont 8 offres résiduelles récupérées), 58 documents, 95 questions typées, chronologie préservée sur 27 jours distincts. Isolation vérifiée avec un second locataire : aucune fuite
 - [ ] **Propriété sur les cinq points sans contrôle** : `/fichier`, `set_stage`, `archive`, `counts()`, `depot.dernier()`
 - [ ] **File de travail par locataire** — objet unique aujourd'hui : le fil d'activité de l'accueil montrerait à B les entreprises et intitulés de A. Aucune disposition de répertoires ne corrige ça
 - [ ] **Profil et corpus par locataire** — `PROFILE_JSON`, `CORPUS_TXT`, `OUT_DIR` sont des constantes dérivées de `__file__`
