@@ -115,6 +115,15 @@
 .carte__actions .btn { flex: 1; min-width: 0; padding: 0 12px; font-size: 14px; }
 .carte--fantome { opacity: .32; }
 
+/* La carte en vol suit le pointeur par un `transform` pose en ligne. Une
+   animation CSS l'emporte sur le style en ligne : celle qui reste accrochee a
+   une carte deja deplacee (`.carte--posee`, en `fill: both`) ecrasait donc la
+   position a chaque image, et le clone retombait sur son `left:0;top:0` —
+   le coin haut-gauche de la page. Le `!important` n'est pas un raccourci : il
+   dit qu'aucune animation, presente ou future, ne peut disputer sa position a
+   un element qu'on est en train de deplacer a la main. */
+.carte--vol { animation: none !important; }
+
 .note { display: flex; align-items: center; gap: 9px; font-size: 13px; }
 
 .etiquette {

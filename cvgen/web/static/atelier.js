@@ -146,6 +146,16 @@
     carte.classList.remove("carte--posee");
     void carte.offsetWidth;           // force le redemarrage de l'animation
     carte.classList.add("carte--posee");
+    // ET ON LA RETIRE QUAND C'EST FINI. L'animation est en `both` : sans ce
+    // nettoyage la classe reste a vie, la carte garde une transform figee, et
+    // toute copie qu'on en ferait plus tard herite d'une animation qui ecrase
+    // le style en ligne. Une animation qui se termine doit rendre l'element
+    // qu'elle a emprunte.
+    carte.addEventListener("animationend", function retirer(ev) {
+      if (ev.animationName !== "poser") return;
+      carte.classList.remove("carte--posee");
+      carte.removeEventListener("animationend", retirer);
+    });
   }
 
   /* --------------------------------------------------------- le menu, garanti
@@ -286,7 +296,22 @@
   function debutVol(carte, ev) {
     var r = carte.getBoundingClientRect();
     var clone = carte.cloneNode(true);
-    clone.style.cssText =
+
+    // LE CLONE NE DOIT HERITER D'AUCUNE ANIMATION.
+    //
+    // `poser()` laisse `.carte--posee` sur la carte, et son animation est en
+    // `both` : la classe ne part jamais. cloneNode la recopiait donc sur le
+    // clone, ou l'animation redemarrait — et une animation CSS l'emporte sur le
+    // style en ligne. Le `transform: translate(x,y)` du glisser etait ecrase a
+    // chaque image par la keyframe, et le clone restait colle a son
+    // `left:0;top:0`, c'est-a-dire dans le coin haut-gauche de la page.
+    //
+    // Ca ne se voyait que sur une carte DEJA deplacee, puisqu'elle seule porte
+    // la classe. D'ou un premier glisser normal et un second casse.
+    clone.classList.remove("carte--posee", "carte--fantome");
+    clone.classList.add("carte--vol");   // la feuille y coupe toute animation
+
+    clone.style.cssText +=
       "position:fixed;left:0;top:0;margin:0;z-index:70;pointer-events:none;" +
       "width:" + r.width + "px;box-shadow:0 8px 16px rgba(47,50,42,.10),0 26px 50px rgba(47,50,42,.18);";
     document.body.appendChild(clone);

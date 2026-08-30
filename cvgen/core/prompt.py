@@ -235,13 +235,6 @@ def build_system_prompt(schema: dict | None = None) -> str:
     )
 
 
-def build_user_prompt(offer_text: str, offer_url: str) -> str:
-    """Partie volatile du prompt : l'offre, et rien d'autre.
-
-    Le bloc de sources voyageait ici et empechait tout cache utile, puisque le prefixe
-    changeait a chaque offre. Il est desormais passe a part par `llm.call`.
-    """
-    url_line = f"URL : {offer_url}" if offer_url else "URL : non fournie"
 def _enclos(texte: str) -> str:
     """Neutralise toute balise qui refermerait l'enclos de l'offre.
 
@@ -257,6 +250,13 @@ def _enclos(texte: str) -> str:
                  .replace("<offre>", "\u2039offre\u203a"))
 
 
+def build_user_prompt(offer_text: str, offer_url: str) -> str:
+    """Partie volatile du prompt : l'offre, et rien d'autre.
+
+    Le bloc de sources voyageait ici et empechait tout cache utile, puisque le prefixe
+    changeait a chaque offre. Il est desormais passe a part par `llm.call`.
+    """
+    url_line = f"URL : {offer_url}" if offer_url else "URL : non fournie"
     return f"""\
 === FIN DES SOURCES ===
 
