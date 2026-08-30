@@ -15,7 +15,7 @@ import assert from "node:assert/strict";
 
 const espion = {};
 
-function reinitialiser({ cle = "cle-de-test", port = 8766 } = {}) {
+function reinitialiser({ cle = "cle-de-test", port = 8765 } = {}) {
   espion.magasin = new Map([["port", port], ["cle", cle]]);
   espion.injections = [];
   espion.requetes = [];
@@ -129,7 +129,7 @@ test("une capture part sur /api/generer, jamais sur /capture", async () => {
   assert.equal(etat.rang, 3);
 
   const [envoi] = espion.requetes;
-  assert.equal(envoi.url, "http://127.0.0.1:8766/api/generer");
+  assert.equal(envoi.url, "http://127.0.0.1:8765/api/generer");
   assert.equal(envoi.init.headers["X-Qandi-Jeton"], "cle-de-test");
 
   // Les cles du corps sont en francais : c'est le contrat de /api/generer.

@@ -53,7 +53,7 @@ if errorlevel 1 (
 
 rem --- Ouverture du tableau de bord une fois le serveur pret ---------------
 for /f "delims=" %%t in ('python -m cvgen token') do set CVGEN_TK=%%t
-for /f "delims=" %%p in ('python -c "from cvgen.config import load_config; print(load_config().port)"') do set CVGEN_PT=%%p
+for /f "delims=" %%p in ('python -c "from cvgen.settings import load_config; print(load_config().port)"') do set CVGEN_PT=%%p
 
 echo.
 echo   Tableau de bord : http://127.0.0.1:!CVGEN_PT!/?token=!CVGEN_TK!

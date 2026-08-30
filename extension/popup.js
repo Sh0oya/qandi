@@ -69,7 +69,7 @@ const nombre = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
 // ------------------------------------------------------------ l'ouverture
 
 async function ongletQandi() {
-  const { port } = await chrome.storage.local.get({ port: 8766 });
+  const { port } = await chrome.storage.local.get({ port: 8765 });
   return `http://127.0.0.1:${port}/`;
 }
 

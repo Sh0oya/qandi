@@ -17,9 +17,11 @@ des listes noires qui encodent la biographie d'une personne. `config` mute
 `os.environ` à l'import et dérive ses chemins de `__file__` — ce qui fait du **répertoire
 d'installation la frontière de tenant**.
 
-**Le mécanisme de livraison est le programme.** `server.py` est un `BaseHTTPRequestHandler`
-avec un `if route ==` par endpoint ; `webui.py` est une chaîne Python de 1 181 lignes où
-chaque accolade CSS doit être doublée pour survivre à `str.format()`.
+**Le mécanisme de livraison était le programme.** `server.py` était un
+`BaseHTTPRequestHandler` avec un `if route ==` par endpoint ; `ui.py` une chaîne Python
+de 1 435 lignes où chaque accolade CSS devait être doublée pour survivre à
+`str.format()`. Les deux ont été supprimés le 30 août 2026 au profit de
+`cvgen/web/app.py` — FastAPI, Jinja2, et rien de la logique métier.
 
 ## Ce qui est du bricolage, et ce qui est le produit
 

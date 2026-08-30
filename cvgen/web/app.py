@@ -1,9 +1,11 @@
 """L'interface de Qandi, en FastAPI et Jinja2.
 
-Elle remplace `server.py` et sa chaine de `if route ==`, et `ui.py` et sa chaine
-HTML de 1435 lignes. Les deux anciens modules restent en place le temps que
-celui-ci soit prouve : ils ecoutent sur des ports differents et lisent les memes
-donnees, on peut comparer avant de basculer.
+Elle a remplace `server.py` et sa chaine de `if route ==`, et `ui.py` et sa
+chaine HTML de 1435 lignes. Les deux ont cohabite un temps sur des ports
+differents, en lisant les memes donnees, pour qu'on puisse comparer avant de
+choisir. Ils sont supprimes : deux interfaces sur un meme magasin, c'etait deux
+fois chaque garde a poser, et une course a l'ecriture entre processus qu'aucun
+verrou en memoire ne pouvait fermer.
 
 Ce module ne contient aucune logique metier. Il appelle `cvgen.app` exactement
 comme l'ancien serveur le faisait — c'est ce que le travail d'architecture a
@@ -323,6 +325,18 @@ def debrief(request: Request, cle: str, jeton: str = Depends(jeton_ok)):
     raise HTTPException(status_code=404, detail="candidature introuvable")
 
 
+@app.get("/health")
+def sante():
+    """Sans jeton, et volontairement muette.
+
+    Elle sert au lanceur pour savoir si le serveur repond avant d'ouvrir un
+    navigateur. Elle ne dit rien d'autre que « je suis la » : ni version, ni
+    nombre de candidatures, ni chemin. Une sonde qui renseigne est une sonde qui
+    renseigne aussi celui qui scanne.
+    """
+    return {"ok": True}
+
+
 @app.get("/reglages")
 def reglages(request: Request, jeton: str = Depends(jeton_ok)):
     reglage = veille.load_config()
@@ -584,10 +598,15 @@ def fichier(cle: str, jeton: str = Depends(jeton_ok)):
 
 
 def run(port: int | None = None) -> None:
-    """Sur 127.0.0.1 uniquement, comme l'ancien serveur."""
+    """Sur 127.0.0.1 uniquement.
+
+    Le +1 n'existait que pour cohabiter avec l'ancien serveur pendant la bascule :
+    les deux lisaient les memes donnees sur deux ports, on pouvait comparer avant
+    de choisir. L'ancien est supprime, le port lui revient.
+    """
     import uvicorn
 
-    p = port or (config.port + 1)
+    p = port or config.port
     # flush : sans lui, la seule ligne qui donne la cle reste dans le tampon des
     # que la sortie n'est pas un terminal — un lancement par script ou par
     # service n'affiche alors rien, et la page de refus promet pourtant qu'elle

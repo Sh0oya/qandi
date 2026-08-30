@@ -44,11 +44,11 @@ def cmd_ingest(_args) -> int:
 
 
 def cmd_serve(_args) -> int:
-    from cvgen.web.server import serve
+    from cvgen.web.app import run
 
     config = load_config()
     _warn_if_incomplete(config)
-    serve(config)
+    run()
     return 0
 
 
@@ -79,7 +79,7 @@ def cmd_review(args) -> int:
     if len(entries) > 12:
         print(f"  ... et {len(entries) - 12} autres")
 
-    url = f"http://127.0.0.1:{config.port}/review?token={config.token}"
+    url = f"http://127.0.0.1:{config.port}/suivre?token={config.token}"
     try:
         with urllib.request.urlopen(
             f"http://127.0.0.1:{config.port}/health", timeout=3

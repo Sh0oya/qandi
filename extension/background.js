@@ -21,7 +21,7 @@
 import { BLOQUES, decider, domaineBloque } from "./garde.js";
 import { lirePage } from "./lecture.js";
 
-const DEFAUTS = { port: 8766, cle: "" };
+const DEFAUTS = { port: 8765, cle: "" };
 
 /** Le seuil du serveur, repete ici pour ne pas faire un aller-retour inutile. */
 const MINIMUM = 200;

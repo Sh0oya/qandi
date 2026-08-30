@@ -22,7 +22,7 @@ function dire(mot, echec) {
 }
 
 async function etat() {
-  const { port, cle } = await chrome.storage.local.get({ port: 8766, cle: "" });
+  const { port, cle } = await chrome.storage.local.get({ port: 8765, cle: "" });
   $("#port").value = port;
 
   const connectee = Boolean(cle);
@@ -56,7 +56,7 @@ async function connecter() {
   bouton.textContent = "Recherche de l’onglet…";
 
   try {
-    const port = Number($("#port").value) || 8766;
+    const port = Number($("#port").value) || 8765;
     const motif = [`http://127.0.0.1:${port}/*`, `http://localhost:${port}/*`];
 
     let [onglet] = await chrome.tabs.query({ url: motif });
@@ -108,7 +108,7 @@ $("[data-oublier]").addEventListener("click", oublier);
 // Le port se retient tout seul : un champ qu'il faut penser a valider est un
 // champ qu'on oublie de valider.
 $("#port").addEventListener("change", async (ev) => {
-  const port = Number(ev.target.value) || 8766;
+  const port = Number(ev.target.value) || 8765;
   await chrome.storage.local.set({ port });
   dire(`Port enregistré : ${port}`);
 });
