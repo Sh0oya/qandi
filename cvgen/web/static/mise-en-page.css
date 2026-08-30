@@ -40,6 +40,11 @@
   background: var(--moutarde-pale); border-radius: 999px; font-size: 13.5px;
 }
 .file__point { width: 9px; height: 9px; background: var(--moutarde); border-radius: var(--r-bol); }
+/* Un intitule d'offre peut faire cent caracteres. Sans borne il pousse le
+   bandeau, qui pousse l'en-tete : le meme defaut que celui qui faisait une
+   fenetre de 804 px dans l'extension. */
+.file__libelle { min-width: 0; max-width: 30ch; overflow: hidden;
+                 text-overflow: ellipsis; white-space: nowrap; }
 .file__temps { font-size: 13px; color: var(--moutarde-fonce); }
 
 .theme {
@@ -188,6 +193,12 @@
   background: color-mix(in srgb, var(--carte) 60%, transparent);
   border-radius: var(--r-carte);
 }
+/* LE CORPS D'UN PANNEAU. Il vivait dans le <style> de reglages.html, donc toute
+   autre page reutilisant `.panneau` heritait d'un corps sans marge interieure et
+   voyait son texte coller aux bords. Une primitive de `.panneau` appartient a la
+   feuille commune, pas a la page qui s'en est servie la premiere. */
+.panneau__corps { padding: 22px 28px 26px; }
+
 .panneau__corps .vide, .panneau .vide { background: var(--papier); }
 .vide__bol { width: 42px; height: 42px; border: 2.5px dashed var(--filet); border-radius: var(--r-bol); }
 .vide__titre { margin: 6px 0 0; font-family: var(--serif); font-size: 19px; }
@@ -273,16 +284,17 @@
 
 /* ------------------------------------------------------------- l'en-tete */
 
-.profil__tete {
+/* Meme structure que Reglages : un titre de page qui flotte, puis tout le
+   contenu dans des panneaux. L'identite est une donnee relevee, pas un titre. */
+.profil__entete { margin-bottom: 6px; }
+
+.profil__carte {
   display: grid; grid-template-columns: minmax(0, 1fr) auto;
-  gap: 30px; align-items: start;
-  padding: 4px 4px 6px;
+  gap: 26px; align-items: start;
 }
-.profil__qui { min-width: 0; display: flex; flex-direction: column; gap: 6px; }
-.profil__titre { margin: 0; font-family: var(--serif); font-style: italic;
-                 font-size: var(--t-lg); color: var(--encre-2); }
-.profil__contact { margin: 4px 0 0; font-size: 13px; overflow-wrap: anywhere; }
-.profil__source { margin: 10px 0 0; font-size: 13.5px; }
+.profil__qui { min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.profil__contact { margin: 0; font-size: 13px; overflow-wrap: anywhere; }
+.profil__source { margin: 4px 0 0; font-size: 13.5px; overflow-wrap: anywhere; }
 
 /* Le releve : quatre nombres, lus avant tout le reste. Ce ne sont pas des notes,
    donc surtout pas des bols — le bol veut dire « sur 100 ». */
@@ -405,6 +417,6 @@
 
 @media (max-width: 720px) {
   .profil { padding: 0 20px; margin-top: 28px; }
-  .profil__tete { grid-template-columns: 1fr; gap: 20px; }
+  .profil__carte { grid-template-columns: 1fr; gap: 20px; }
   .releve__case { flex: 1 1 84px; min-width: 0; }
 }

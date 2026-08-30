@@ -326,21 +326,7 @@ def debrief(request: Request, cle: str, jeton: str = Depends(jeton_ok)):
 @app.get("/reglages")
 def reglages(request: Request, jeton: str = Depends(jeton_ok)):
     reglage = veille.load_config()
-    sante = [
-        {"libelle": "Moteur", "valeur": f"{config.engine} · modèle {config.model}",
-         "ok": True, "detail": ""},
-        {"libelle": "Authentification", "valeur": "jeton présent" if config.token else "absent",
-         "ok": bool(config.token), "detail": ""},
-        {"libelle": "Profil", "valeur": "profile/profile.json",
-         "ok": (Path("profile") / "profile.json").exists(),
-         "detail": "Il porte ton nom et tes chiffres vérifiés ; il n’est jamais envoyé au dépôt."},
-        {"libelle": "Serveur", "valeur": f"127.0.0.1:{config.port + 1}", "ok": True,
-         "detail": "L’écoute est locale uniquement."},
-        {"libelle": "Titres recherchés", "valeur": ", ".join(reglage.get("titres_recherches", [])[:4]) or "aucun",
-         "ok": bool(reglage.get("titres_recherches")),
-         "detail": "Ils dérivent les requêtes de la veille."},
-    ]
-    return page(request, "reglages.html", onglet="reglages", sante=sante,
+    return page(request, "reglages.html", onglet="reglages",
                 jeton_masque="•" * min(len(config.token), 32),
                 extension={"dossier": "extension\\", "raccourci": "Ctrl+Shift+Y"},
                 jours_relance=JOURS_RELANCE)

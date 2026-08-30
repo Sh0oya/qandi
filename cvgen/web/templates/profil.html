@@ -40,49 +40,63 @@
 
   {% else %}
 
-    {# ------------------------------------------------------------- le releve #}
-    <header class="profil__tete">
-      <div class="profil__qui">
-        <h1>{{ propose.identite.nom or "Profil sans nom" }}</h1>
-        {% if propose.identite.titre %}
-          <p class="profil__titre">{{ propose.identite.titre }}</p>
-        {% endif %}
-        {%- set bouts = [] -%}
-        {%- if propose.identite.localisation %}{% set _ = bouts.append(propose.identite.localisation) %}{% endif -%}
-        {%- if propose.identite.courriel %}{% set _ = bouts.append(propose.identite.courriel) %}{% endif -%}
-        {%- if propose.identite.telephone %}{% set _ = bouts.append(propose.identite.telephone) %}{% endif -%}
-        {% if bouts %}<p class="profil__contact mono doux">{{ bouts | join('  ·  ') }}</p>{% endif %}
-        {% if propose.identite.liens %}
-          <p class="depot__tags">
-            {% for l in propose.identite.liens %}<span class="etiquette etiquette--neutre">{{ l }}</span>{% endfor %}
-          </p>
-        {% endif %}
-        <p class="profil__source doux">
-          Lu depuis <b>{{ fichier }}</b>. <b>Rien n’est encore enregistré.</b>
-        </p>
-      </div>
+    {# ------------------------------------------------------------- le releve
 
-      <dl class="releve">
-        <div class="releve__case">
-          <dt>expérience{{ 's' if propose.experiences | length > 1 }}</dt>
-          <dd>{{ propose.experiences | length }}</dd>
+       MEME STRUCTURE QUE LES AUTRES ECRANS : un titre de page qui flotte, puis
+       tout le contenu dans des panneaux. L'identite est une DONNEE relevee dans
+       un document, pas un titre de page — elle vit donc dans un panneau comme
+       le reste, et non en gros au-dessus.
+    #}
+    <div class="profil__entete">
+      <h1>Profil</h1>
+      <p class="profil__mot">
+        Ce qu’un CV déposé contient, tel qu’il a été lu. <b>Rien n’est encore
+        enregistré</b> : tu relis, tu gardes ce qui est juste.
+      </p>
+    </div>
+
+    <section class="panneau" aria-labelledby="t-identite">
+      <div class="bandeau">
+        <h2 id="t-identite">{{ propose.identite.nom or "Profil sans nom" }}</h2>
+        {% if propose.identite.titre %}<p>{{ propose.identite.titre }}</p>{% endif %}
+      </div>
+      <div class="panneau__corps profil__carte">
+        <div class="profil__qui">
+          {%- set bouts = [] -%}
+          {%- if propose.identite.localisation %}{% set _ = bouts.append(propose.identite.localisation) %}{% endif -%}
+          {%- if propose.identite.courriel %}{% set _ = bouts.append(propose.identite.courriel) %}{% endif -%}
+          {%- if propose.identite.telephone %}{% set _ = bouts.append(propose.identite.telephone) %}{% endif -%}
+          {% if bouts %}<p class="profil__contact mono doux">{{ bouts | join('  ·  ') }}</p>{% endif %}
+          {% if propose.identite.liens %}
+            <p class="depot__tags">
+              {% for l in propose.identite.liens %}<span class="etiquette etiquette--neutre">{{ l }}</span>{% endfor %}
+            </p>
+          {% endif %}
+          <p class="profil__source doux">Lu depuis <b>{{ fichier }}</b></p>
         </div>
-        <div class="releve__case">
-          <dt>chiffre{{ 's' if propose.chiffres | length > 1 }}</dt>
-          <dd>{{ propose.chiffres | length }}</dd>
-        </div>
-        <div class="releve__case{{ ' releve__case--attente' if questions }}">
-          <dt>question{{ 's' if questions | length > 1 }}</dt>
-          <dd>{{ questions | length }}</dd>
-        </div>
-        {# Le seul chiffre dont la couleur depend de la valeur. Zero est une bonne
-           nouvelle et se dit en avocat ; au-dela, c'est une action a mener. #}
-        <div class="releve__case {{ 'releve__case--refus' if non_etaye else 'releve__case--sur' }}">
-          <dt>sans citation</dt>
-          <dd>{{ non_etaye | length }}</dd>
-        </div>
-      </dl>
-    </header>
+
+        <dl class="releve">
+          <div class="releve__case">
+            <dt>expérience{{ 's' if propose.experiences | length > 1 }}</dt>
+            <dd>{{ propose.experiences | length }}</dd>
+          </div>
+          <div class="releve__case">
+            <dt>chiffre{{ 's' if propose.chiffres | length > 1 }}</dt>
+            <dd>{{ propose.chiffres | length }}</dd>
+          </div>
+          <div class="releve__case{{ ' releve__case--attente' if questions }}">
+            <dt>question{{ 's' if questions | length > 1 }}</dt>
+            <dd>{{ questions | length }}</dd>
+          </div>
+          {# Le seul chiffre dont la couleur depend de la valeur. Zero est une bonne
+             nouvelle et se dit en avocat ; au-dela, c'est une action a mener. #}
+          <div class="releve__case {{ 'releve__case--refus' if non_etaye else 'releve__case--sur' }}">
+            <dt>sans citation</dt>
+            <dd>{{ non_etaye | length }}</dd>
+          </div>
+        </dl>
+      </div>
+    </section>
 
     {# --------------------------------------------------- ce qui n'est pas etaye #}
     {% if non_etaye %}

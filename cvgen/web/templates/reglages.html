@@ -18,7 +18,6 @@
   .reglages__entete { margin-bottom: 6px; }
   .reglages h1 { font-size: var(--t-3xl); line-height: 1.16; }
   .reglages__mot { margin: 10px 0 0; font-size: 16px; line-height: 1.7; color: var(--encre-2); }
-  .panneau__corps { padding: 22px 28px 26px; }
 
   /* Le texte pour la synthèse vocale seule : la pastille dit l'état à l'œil,
      ce mot le dit à l'oreille. Aucune information n'est portée par la couleur
@@ -27,19 +26,10 @@
               overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; }
 
   /* --- l'état de la configuration --- */
-  .etat { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 17px; }
-  .etat__ligne { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto;
                  column-gap: 14px; row-gap: 3px; align-items: start; }
-  .etat__point { grid-column: 1; box-sizing: border-box; width: 11px; height: 11px;
                  margin-top: 7px; border-radius: var(--r-bol); }
-  .etat__point--ok    { background: var(--avocat); }
   /* Pleine ou creuse : la forme change en même temps que la teinte, pour que la
      ligne se lise aussi quand les deux couleurs se ressemblent. */
-  .etat__point--rate  { background: transparent; border: 2.5px solid var(--terre); }
-  .etat__libelle { grid-column: 2; font-size: var(--t-base); }
-  .etat__valeur  { grid-column: 3; font-size: 14px; text-align: right; overflow-wrap: anywhere; }
-  .etat__detail  { grid-column: 2 / -1; margin: 0; font-size: 13.5px; line-height: 1.55; color: var(--encre-2); }
-  .etat__pied    { margin: 22px 0 0; font-size: 14px; line-height: 1.65; color: var(--encre-2); }
 
   /* --- le seuil de relance --- */
   .seuil { display: flex; align-items: baseline; gap: 12px; margin: 0; }
@@ -79,8 +69,6 @@
     .reglages { margin-top: 30px; padding: 0 18px; }
     .reglages h1 { font-size: var(--t-2xl); }
     .panneau__corps { padding: 20px 20px 24px; }
-    .etat__ligne { grid-template-columns: 12px minmax(0, 1fr); }
-    .etat__valeur { grid-column: 2; text-align: left; }
     .paires__ligne { grid-template-columns: minmax(0, 1fr); }
     .paires dt { padding-top: 0; }
   }
@@ -94,39 +82,7 @@
        Cet écran lit&nbsp;; il ne modifie rien.</p>
   </div>
 
-  <!-- 1. Configuration ---------------------------------------------------- -->
-  <section class="panneau" aria-labelledby="t-config">
-    <div class="bandeau">
-      <h2 id="t-config">Configuration</h2>
-      <p>Relevé au démarrage.</p>
-    </div>
-    <div class="panneau__corps">
-      {% if sante %}
-        <ul class="etat">
-          {% for s in sante %}
-            <li class="etat__ligne">
-              <span class="etat__point etat__point--{{ 'ok' if s.ok else 'rate' }}" aria-hidden="true"></span>
-              <span class="hors-vue">{{ 'en place' if s.ok else 'à régler' }}</span>
-              <span class="etat__libelle">{{ s.libelle }}</span>
-              <span class="mono etat__valeur">{{ s.valeur }}</span>
-              {% if s.detail %}<p class="etat__detail">{{ s.detail }}</p>{% endif %}
-            </li>
-          {% endfor %}
-        </ul>
-        <p class="etat__pied">Tout se règle dans le fichier <span class="mono">.env</span>, à la racine du dépôt.
-           Une valeur changée est relue au prochain démarrage.</p>
-      {% else %}
-        <div class="vide">
-          <span class="vide__bol" aria-hidden="true"></span>
-          <p class="vide__titre">Aucun contrôle.</p>
-          <p class="vide__mot">Rien n’a été relevé au démarrage. Ouvre le fichier
-             <span class="mono">.env</span> à la racine&nbsp;: c’est lui qui décide de tout.</p>
-        </div>
-      {% endif %}
-    </div>
-  </section>
-
-  <!-- 2. Relances ---------------------------------------------------------- -->
+  <!-- 1. Relances ---------------------------------------------------------- -->
   <section class="panneau panneau--b" aria-labelledby="t-relances">
     <div class="bandeau bandeau--moutarde">
       <h2 id="t-relances">Relances</h2>
