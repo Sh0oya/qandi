@@ -562,8 +562,19 @@ def validate(payload: Any, profile: dict | None = None,
     # moteur est agnostique. Equivalence verifiee contre les 55 traces existantes.
     letter = str(payload.get("cover_letter", ""))
     if rules is None:
-        from cvgen.app import profile as _sources
-        rules = _sources.load_rules()
+        # LE NOYAU NE VA CHERCHER LE PROFIL DE PERSONNE. Cette ligne faisait
+        # « from cvgen.app import profile » puis lisait un chemin GLOBAL : le
+        # moteur se disait agnostique et validait en fait contre les regles d'un
+        # seul utilisateur. Un import paresseux dans une fonction, donc invisible
+        # au test d'architecture, qui ne regardait que la racine du module.
+        #
+        # C'est le dernier endroit ou core/ savait qu'il n'existait qu'une
+        # personne. L'appelant apporte les regles, ou il n'y a pas de validation
+        # de contenu — pas de validation contre celles de quelqu'un d'autre.
+        raise ContentError(
+            "aucune regle de contenu fournie a validate() : le noyau ne peut pas "
+            "aller les chercher, l'appelant doit les apporter"
+        )
     violations = _rules.check(cv, letter, rules, payload)
     if violations:
         # Toutes les violations d'un coup : le prompt de reprise est bien plus

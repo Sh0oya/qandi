@@ -178,7 +178,9 @@ def generate(offer_text: str, offer_url: str, config: Config, log: Logger = prin
             "compte 5 a 6 minutes")
         payload = _ask(config, system_prompt, sources_block, prompt, log, spend.append)
         try:
-            result = validate(payload, profile)
+            # Les regles viennent d'ICI, pas du noyau : c'est la couche qui
+            # connait l'utilisateur qui sait lesquelles s'appliquent.
+            result = validate(payload, profile, sources.load_rules())
             break
         except ContentError as exc:
             last_error = str(exc)

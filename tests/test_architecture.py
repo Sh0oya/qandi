@@ -20,6 +20,9 @@ CORE = RACINE / "cvgen" / "core"
 
 # Couches que le noyau ne doit jamais connaitre.
 COUCHES_INTERDITES = {
+    # `app` et `settings` manquaient — et c'est precisement par la que le noyau
+    # allait chercher le profil d'un utilisateur unique.
+    "app", "settings",
     "adapters", "web", "worker", "server", "webui", "config", "llm", "mailer",
     "obsidian", "scout", "pipeline", "sources", "connectors", "review", "ingest",
 }
@@ -62,10 +65,16 @@ class NoyauPur(unittest.TestCase):
                     # nomme, ou module deja sous core/.
                     noms = [noeud.module or ""]
                 for nom in noms:
-                    racine = nom.split(".")[0]
+                    # ON REGARDE TOUS LES SEGMENTS, PAS SEULEMENT LE PREMIER.
+                    # `from cvgen.app import profile` passait : sa racine est
+                    # « cvgen », qui n'est evidemment pas dans la liste. Le noyau
+                    # est donc reste des mois avec un import paresseux vers app/,
+                    # au seul endroit qui rendait le multi-locataire impossible.
+                    segments = set(nom.split("."))
+                    interdits = segments & COUCHES_INTERDITES
                     with self.subTest(module=chemin.name, importe=nom):
-                        self.assertNotIn(
-                            racine, COUCHES_INTERDITES,
+                        self.assertEqual(
+                            interdits, set(),
                             f"{chemin.name} importe '{nom}' : le noyau ne doit rien "
                             f"savoir des couches externes",
                         )
