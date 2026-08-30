@@ -16,3 +16,8 @@ jinja2>=3.1
 # Sans lui, une route UploadFile ne tombe pas en 500 : elle empeche l'IMPORT de
 # cvgen.web.app, et il n'y a plus de serveur du tout.
 python-multipart>=0.0.9
+
+# Base multi-locataire. Le RLS de Postgres transforme l'isolation en garantie de
+# base plutot qu'en discipline de code : cinq routes manquaient un controle de
+# proprietaire, et les oublier devient sans effet.
+supabase>=2.31

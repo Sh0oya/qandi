@@ -43,6 +43,20 @@ class Config:
     oauth_token: str
     vault: str
 
+    # --- Supabase : la base multi-locataire ---
+    supabase_url: str
+    # La cle ANONYME, celle que porte le navigateur. Elle n'ouvre rien toute
+    # seule : c'est le RLS qui decide, a partir du JWT de la personne.
+    supabase_cle: str
+    # La cle de SERVICE. Elle porte BYPASSRLS : elle voit tout, et FORCE ROW
+    # LEVEL SECURITY ne l'arrete pas. Elle ne sert qu'a la reprise des donnees et
+    # a l'administration, jamais a servir une requete d'utilisateur.
+    supabase_cle_service: str
+
+    @property
+    def supabase_prete(self) -> bool:
+        return bool(self.supabase_url and self.supabase_cle)
+
     @property
     def mail_ready(self) -> bool:
         return bool(self.smtp_user and self.smtp_password and self.mail_to)
@@ -87,4 +101,7 @@ def load_config() -> Config:
         api_key=os.getenv("ANTHROPIC_API_KEY", "").strip(),
         oauth_token=os.getenv("CLAUDE_CODE_OAUTH_TOKEN", "").strip(),
         vault=os.getenv("OBSIDIAN_VAULT", "").strip().strip('"'),
+        supabase_url=os.getenv("SUPABASE_URL", "").strip().rstrip("/"),
+        supabase_cle=os.getenv("SUPABASE_ANON_KEY", "").strip(),
+        supabase_cle_service=os.getenv("SUPABASE_SERVICE_KEY", "").strip(),
     )
