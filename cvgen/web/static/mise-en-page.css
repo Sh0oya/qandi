@@ -252,3 +252,49 @@
 /* Le titre d'une carte ouvre son debrief. Ce n'est pas un lien : un <a>
    empecherait de saisir la carte par son titre pour la glisser. */
 .carte__titre { cursor: pointer; }
+
+/* ============================================================ le depot de CV
+
+   Une proposition n'est pas un fait. Tout ce bloc existe pour que la difference
+   se voie : chaque element montre la phrase du document dont il sort, et ce qui
+   n'a pas pu etre retrouve passe avant le reste.
+   ========================================================================== */
+
+.depot__item {
+  padding: 14px 0;
+  border-bottom: 1px solid var(--filet);
+  display: flex; flex-direction: column; gap: 7px;
+}
+.depot__item:last-child { border-bottom: 0; padding-bottom: 0; }
+.depot__item h3 { font-size: 16px; font-weight: 600; }
+.depot__item p { margin: 0; }
+
+.depot__liste, .depot__questions {
+  margin: 0; padding-left: 1.15rem;
+  display: flex; flex-direction: column; gap: 7px;
+  color: var(--encre-2); font-size: 14.5px;
+}
+.depot__liste { list-style: none; padding-left: 0; }
+.depot__liste li::before { content: "— "; color: var(--bord); }
+.depot__questions li { padding-left: 4px; }
+.depot__questions li::marker { color: var(--avocat-fonce); font-weight: 600; }
+
+.depot__tags { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; }
+
+/* La citation est ce qui distingue un releve d'une invention : elle se lit comme
+   une piece a conviction, pas comme du contenu. */
+.depot__citation {
+  margin: 4px 0 0;
+  padding: 9px 13px;
+  background: var(--creux);
+  border-radius: var(--r-controle);
+  font-size: 13.5px; line-height: 1.5; color: var(--encre-2);
+  font-style: italic;
+  overflow-wrap: anywhere;
+}
+.depot__citation::before { content: "« "; }
+.depot__citation::after  { content: " »"; }
+
+/* Une technologie n'est pas une source : elle a un nom, pas deux lettres, donc
+   elle ne peut pas tenir dans la pastille ronde de 30 px. */
+.etiquette--neutre { background: var(--creux); color: var(--encre-2); }

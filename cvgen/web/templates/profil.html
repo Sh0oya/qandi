@@ -1,0 +1,147 @@
+{% extends "base.html" %}
+{% block titre %}Profil — Qandi{% endblock %}
+
+{#
+  LA PAGE OU L'ON ACCEPTE, PAS OU L'ON SUBIT.
+
+  Un modele a lu un CV et propose des elements de profil. Rien n'est encore ecrit :
+  le profil est la source de verite dont depend tout le systeme anti-invention, et
+  un modele qui y ecrirait seul retirerait le sol sous les garde-fous.
+
+  Chaque element montre sa CITATION — le fragment du document d'ou il sort. Ce qui
+  n'a pas pu etre retrouve dans le document est signale en premier, avant tout le
+  reste : c'est l'information la plus importante de la page.
+#}
+
+{% block contenu %}
+<div class="reglages">
+
+  <header class="reglages__entete">
+    <h1>Ce que ton CV dit</h1>
+    {% if fichier %}
+      <p class="doux">Lu depuis <b>{{ fichier }}</b>. Rien n’est encore enregistré.</p>
+    {% else %}
+      <p class="doux">Aucun CV déposé pour l’instant.</p>
+    {% endif %}
+  </header>
+
+  {% if not propose %}
+    <section class="panneau">
+      <div class="vide">
+        <p>Dépose un CV depuis <a href="/reglages">Réglages</a>. Qandi en tirera une
+        proposition de profil, que tu accepteras élément par élément.</p>
+      </div>
+    </section>
+
+  {% else %}
+
+    {# --------------------------------------------------- ce qui n'est pas etaye #}
+    {% if non_etaye %}
+      <section class="panneau">
+        <div class="bandeau bandeau--terre">
+          <h2>{{ non_etaye | length }} élément{{ 's' if non_etaye | length > 1 }} sans citation retrouvable</h2>
+        </div>
+        <div class="panneau__corps">
+          <p class="doux">
+            Le modèle devait citer le passage du document dont chaque élément sort.
+            Pour ceux-ci, la citation est <b>introuvable dans le fichier</b> — recherche
+            faite en Python, pas par le modèle. Ne les accepte pas sans vérifier.
+          </p>
+          <ul class="depot__liste">
+            {% for item in non_etaye %}<li>{{ item }}</li>{% endfor %}
+          </ul>
+        </div>
+      </section>
+    {% endif %}
+
+    {# ------------------------------------------------------------- les questions #}
+    {% if questions %}
+      <section class="panneau">
+        <div class="bandeau bandeau--moutarde">
+          <h2>{{ questions | length }} question{{ 's' if questions | length > 1 }}</h2>
+        </div>
+        <div class="panneau__corps">
+          <p class="doux">
+            Ce que le document laisse ambigu. Y répondre rend le profil plus juste,
+            donc les notes plus fiables et les CV plus précis.
+          </p>
+          <ol class="depot__questions">
+            {% for q in questions %}<li>{{ q }}</li>{% endfor %}
+          </ol>
+        </div>
+      </section>
+    {% endif %}
+
+    {# ----------------------------------------------------------- les experiences #}
+    {% if propose.experiences %}
+      <section class="panneau">
+        <div class="bandeau bandeau--avocat">
+          <h2>{{ propose.experiences | length }} expérience{{ 's' if propose.experiences | length > 1 }}</h2>
+        </div>
+        <div class="panneau__corps">
+          {% for e in propose.experiences %}
+            <article class="depot__item">
+              <h3>{{ e.intitule }} <span class="doux">— {{ e.employeur }}</span></h3>
+              <p class="mono doux">{{ e.debut }} → {{ e.fin }}{% if e.lieu %} · {{ e.lieu }}{% endif %}</p>
+              {% if e.realisations %}
+                <ul class="depot__liste">
+                  {% for r in e.realisations %}<li>{{ r }}</li>{% endfor %}
+                </ul>
+              {% endif %}
+              {% if e.technologies %}
+                <p class="depot__tags">{% for t in e.technologies %}<span class="etiquette etiquette--neutre">{{ t }}</span>{% endfor %}</p>
+              {% endif %}
+              <blockquote class="depot__citation">{{ e.citation }}</blockquote>
+            </article>
+          {% endfor %}
+        </div>
+      </section>
+    {% endif %}
+
+    {# --------------------------------------------------------------- les chiffres #}
+    {% if propose.chiffres %}
+      <section class="panneau">
+        <div class="bandeau bandeau--turquoise"><h2>Chiffres relevés</h2></div>
+        <div class="panneau__corps">
+          <p class="doux">
+            Ce sont eux qui remplacent les chiffres inventés dans un CV généré.
+            Chacun porte la phrase dont il sort.
+          </p>
+          {% for c in propose.chiffres %}
+            <article class="depot__item">
+              <h3 class="mono">{{ c.chiffre }}</h3>
+              <p>{{ c.contexte }}</p>
+              <blockquote class="depot__citation">{{ c.citation }}</blockquote>
+            </article>
+          {% endfor %}
+        </div>
+      </section>
+    {% endif %}
+
+    {# ------------------------------------------------------------ le reste, bref #}
+    {% if propose.technologies and propose.technologies.citees %}
+      <section class="panneau">
+        <div class="bandeau"><h2>Technologies citées</h2></div>
+        <div class="panneau__corps">
+          <p class="depot__tags">
+            {% for t in propose.technologies.citees %}<span class="etiquette etiquette--neutre">{{ t }}</span>{% endfor %}
+          </p>
+          <p class="doux">Nommées dans le document. Rien n’a été déduit ni complété.</p>
+        </div>
+      </section>
+    {% endif %}
+
+    {% if illisible %}
+      <section class="panneau">
+        <div class="bandeau bandeau--moutarde"><h2>Ce qui n’a pas pu être lu</h2></div>
+        <div class="panneau__corps">
+          <ul class="depot__liste">
+            {% for i in illisible %}<li>{{ i }}</li>{% endfor %}
+          </ul>
+        </div>
+      </section>
+    {% endif %}
+
+  {% endif %}
+</div>
+{% endblock %}

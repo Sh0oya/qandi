@@ -36,8 +36,58 @@ def _from_zip(path: Path) -> str:
     return "\n".join(chunks)
 
 
+def _from_docx(path: Path) -> str:
+    """Paragraphes ET tableaux : beaucoup de CV rangent l'experience en tableau,
+    et n'en lire que les paragraphes rendait un document a moitie vide."""
+    from docx import Document
+
+    doc = Document(str(path))
+    morceaux = [p.text for p in doc.paragraphs]
+    for tableau in doc.tables:
+        for ligne in tableau.rows:
+            morceaux.append("\t".join(c.text for c in ligne.cells))
+    return "\n".join(morceaux)
+
+
+def _from_texte(path: Path) -> str:
+    return path.read_text(encoding="utf-8", errors="replace")
+
+
 def extract(path: Path) -> tuple[str, str | None]:
-    """Rend (texte, erreur). L'un des deux est toujours vide."""
+    """Rend (texte, erreur). L'un des deux est toujours vide.
+
+    ON REGARDE LE SUFFIXE AVANT D'ESSAYER. Un .docx est un ZIP : il passait
+    `zipfile.is_zipfile`, tombait dans `_from_zip` qui ne lit que .txt et .md, et
+    rendait une chaine vide. L'echec etait doublement muet — et quand un message
+    sortait quand meme, c'etait « Stream has ended unexpectedly », un diagnostic de
+    pypdf sur un fichier qui n'a jamais ete un PDF.
+    """
+    suffixe = path.suffix.lower()
+
+    if suffixe == ".docx":
+        try:
+            texte = _from_docx(path)
+            if texte.strip():
+                return texte, None
+            return "", f"{path.name} : document Word vide"
+        except Exception as exc:  # noqa: BLE001
+            return "", f"{path.name} : lecture Word impossible ({str(exc).splitlines()[0]})"
+
+    if suffixe in (".txt", ".md"):
+        try:
+            texte = _from_texte(path)
+            if texte.strip():
+                return texte, None
+            return "", f"{path.name} : fichier vide"
+        except Exception as exc:  # noqa: BLE001
+            return "", f"{path.name} : lecture impossible ({str(exc).splitlines()[0]})"
+
+    if suffixe == ".doc":
+        # L'ancien format binaire de Word. Aucune bibliotheque du depot ne le lit, et
+        # le dire vaut mieux que de laisser pypdf rendre un message incomprehensible.
+        return "", (f"{path.name} : l'ancien format .doc n'est pas lisible. "
+                    "Reenregistre-le en .docx ou en PDF.")
+
     try:
         text = _from_pdf(path)
         if text.strip():
@@ -45,7 +95,7 @@ def extract(path: Path) -> tuple[str, str | None]:
     except Exception as exc:  # noqa: BLE001 - on veut le message, quel qu'il soit
         pdf_error = str(exc).splitlines()[0]
     else:
-        pdf_error = "aucune couche texte extraite"
+        pdf_error = "aucune couche texte extraite, le PDF est sans doute une image"
 
     if zipfile.is_zipfile(path):
         try:

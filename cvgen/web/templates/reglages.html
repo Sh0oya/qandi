@@ -149,6 +149,43 @@
   </section>
 
   <!-- 3. Extension Chrome -------------------------------------------------- -->
+  {#
+    LE DEPOT DE CV. Le seul endroit de cet ecran qui ECRIT quelque chose — et
+    encore : il ecrit une proposition a part, jamais le profil. Le profil est la
+    source de verite dont depend tout le systeme anti-invention ; un modele qui y
+    ecrirait seul retirerait le sol sous les garde-fous.
+  #}
+  <section class="panneau" aria-labelledby="t-depot">
+    <div class="bandeau bandeau--avocat"><h2 id="t-depot">Déposer un CV</h2></div>
+    <div class="panneau__corps">
+      <p class="reglages__mot">
+        Qandi lit le document et en tire une proposition de profil : expériences,
+        technologies, chiffres — chacun accompagné de <b>la phrase du CV dont il
+        sort</b>. Rien n’est enregistré tant que tu n’as pas relu.
+      </p>
+
+      <p>
+        <label class="btn btn--contour" for="cv-fichier" style="cursor:pointer">
+          Choisir un fichier
+        </label>
+        <input id="cv-fichier" type="file" accept=".pdf,.docx,.txt,.md" class="hors-vue">
+        <span id="cv-nom" class="mono doux"></span>
+      </p>
+
+      <p>
+        <button class="btn" type="button" id="cv-deposer" disabled>Lire ce CV</button>
+        <a class="btn btn--contour" href="/profil">Voir la dernière lecture</a>
+      </p>
+
+      <p class="reglages__mot doux">
+        PDF, DOCX, TXT — 12 Mo au plus. L’ancien format <code>.doc</code> n’est pas
+        lisible : réenregistre-le en <code>.docx</code>. Un PDF scanné sans couche
+        texte sera refusé, avec le motif.
+      </p>
+      <div id="cv-retour"></div>
+    </div>
+  </section>
+
   <section class="panneau" aria-labelledby="t-extension">
     <div class="bandeau">
       <h2 id="t-extension">Extension Chrome</h2>
@@ -246,4 +283,8 @@
   </section>
 
 </div>
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/depot.js" defer></script>
 {% endblock %}

@@ -130,6 +130,13 @@ class File:
             dire(f"  job {job['id']} | {message}")
             self._etape(message)
 
+        # UN TRAVAIL DIT CE QU'IL EST. Sans ce test, generate() etait appele sur tout
+        # ce qui sortait de la file, et un travail d'un autre type echouait en
+        # silence — range dans l'historique comme une generation ratee.
+        if job.get("type") == "depot":
+            self._deposer(job, config, trace)
+            return
+
         try:
             issue = generate(job.get("texte", ""), job.get("url", ""), config, trace)
             r = issue["result"]
@@ -147,6 +154,52 @@ class File:
                          "libelle": libelle[:70]})
         finally:
             self._finir()
+
+    # -------------------------------------------------------------- le depot
+
+    def _deposer(self, job: dict, config, trace) -> None:
+        """Lit un CV televerse et en propose un profil. N'ecrit jamais le profil."""
+        from cvgen.app import depot as lecture
+
+        nom = job.get("titre") or "cv"
+        try:
+            trace("lecture du CV")
+            propose = lecture.analyser(job.get("texte", ""), config)
+            chemin = lecture.enregistrer(propose, nom)
+
+            experiences = len(propose.get("experiences") or [])
+            questions = len(propose.get("a_confirmer") or [])
+            douteux = len(propose.get("non_etaye") or [])
+            dire(f"  job {job['id']} | OK {experiences} experience(s), "
+                 f"{questions} question(s), {douteux} non etaye(s)")
+            self._noter({
+                "id": job["id"], "ok": True, "type": "depot",
+                # `resume` existe parce que l'accueil lisait entreprise/intitule/note
+                # sur TOUTE entree reussie : un depot s'y serait affiche
+                # « None — None · None/100 ».
+                "resume": f"CV lu — {experiences} expérience(s), {questions} question(s)",
+                "detail": f"{douteux} élément(s) sans citation vérifiable" if douteux else "",
+                "chemin": str(chemin),
+            })
+        except Exception as exc:  # noqa: BLE001 — le worker ne meurt jamais
+            premiere = str(exc).splitlines()[0] if str(exc) else exc.__class__.__name__
+            dire(f"  job {job['id']} | ECHEC : {premiere}")
+            self._noter({"id": job["id"], "ok": False, "type": "depot",
+                         "erreur": premiere, "libelle": nom[:70]})
+        finally:
+            self._finir()
+
+    def deposer(self, texte: str, nom: str) -> tuple[bool, str]:
+        """Met un CV en file, sauf si une generation tourne.
+
+        Le meme refus que la pre-evaluation, et pour la meme raison : les deux
+        appellent le meme moteur, les lancer ensemble les ralentit tous les deux.
+        """
+        with self.verrou:
+            if self.actif or self.jobs.qsize():
+                return False, "un CV est en cours d\u2019\u00e9criture, redépose juste après"
+        ident = self.ajouter({"type": "depot", "texte": texte, "titre": nom, "url": ""})
+        return True, f"CV en file (n\u00b0 {ident})"
 
     # ------------------------------------------------------------ la veille
 

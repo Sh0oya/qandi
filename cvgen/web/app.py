@@ -22,11 +22,13 @@ une destination — et l'application ne change plus d'onglet toute seule.
 from __future__ import annotations
 
 import secrets
+import tempfile
 from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
 
-from fastapi import Cookie, Depends, FastAPI, Header, HTTPException, Query, Request
+from fastapi import (Cookie, Depends, FastAPI, File, Header, HTTPException, Query,
+                     Request, UploadFile)
 from fastapi.responses import (FileResponse, HTMLResponse, JSONResponse,
                                RedirectResponse)
 from fastapi.staticfiles import StaticFiles
@@ -34,6 +36,8 @@ from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
 
 from cvgen.app import applications as apps
+from cvgen.app import depot
+from cvgen.app import ingest
 from cvgen.app import tracking as suivi
 from cvgen.app import watch as veille
 from cvgen.settings import load_config
@@ -74,6 +78,10 @@ REFUS_HTML = """<!doctype html><html lang=fr><meta charset=utf-8>
 # Au-dela de ce delai, une candidature postulee remonte dans « A faire ». Le
 # seuil vivait en dur dans le JavaScript de l'ancienne interface, sans reglage.
 JOURS_RELANCE = 10
+
+# Un CV avec photo depasse regulierement 4 Mo, la borne de l'ancien serveur. 12 Mo
+# laisse passer un scan genereux sans laisser uvicorn mettre en tampon n'importe quoi.
+MAX_DEPOT = 12 * 1024 * 1024
 
 LIBELLE = {
     apps.SPOTTED: "Repérée",
@@ -246,9 +254,13 @@ def accueil(request: Request, jeton: str = Depends(jeton_ok)):
                          "quand": "en cours · " + instant["actif"]["ecoule"]})
     for r in instant["recents"]:
         if r.get("ok"):
+            # Un travail qui n'est pas une generation porte sa propre phrase : sans
+            # elle, l'accueil affichait « None — None · None/100 ».
             activite.append({"teinte": "avocat",
-                             "texte": f"{r.get('entreprise')} — {r.get('intitule')}",
-                             "quand": f"{r.get('note')}/100 · {r['quand']}"})
+                             "texte": r.get("resume")
+                                      or f"{r.get('entreprise')} — {r.get('intitule')}",
+                             "quand": r.get("detail")
+                                      or f"{r.get('note')}/100 · {r['quand']}"})
         else:
             activite.append({"teinte": "terre",
                              "texte": f"{r.get('libelle')} — {r.get('erreur')}",
@@ -416,6 +428,70 @@ def cle_extension(
         raise HTTPException(status_code=403,
                             detail="cette clé ne se demande que depuis Qandi")
     return {"cle": config.token}
+
+
+@app.post("/api/profil/deposer")
+async def deposer_cv(
+    fichier: UploadFile = File(...),
+    jeton: str = Depends(jeton_ok),
+):
+    """Recoit un CV, en propose un profil. N'ecrit jamais le profil lui-meme.
+
+    ASYNC, contrairement a toutes les autres routes de ce fichier : lire un
+    televersement par morceaux demande d'attendre le reseau, et le faire dans une
+    route synchrone immobiliserait un thread du pool pendant tout le transfert.
+
+    LA BORNE EST A LA LECTURE, PAS SUR L'EN-TETE. L'ancien serveur refusait sur le
+    Content-Length declare (server.py:302) : c'est bien, ca refuse avant de lire,
+    mais un client qui ment sur l'en-tete passe a travers. On compte les octets
+    reellement recus.
+    """
+    nom = Path(fichier.filename or "cv").name
+    suffixe = Path(nom).suffix.lower()
+    if suffixe not in (".pdf", ".docx", ".txt", ".md"):
+        raise HTTPException(
+            status_code=422,
+            detail="formats acceptés : PDF, DOCX, TXT. L’ancien format .doc n’est pas lisible.")
+
+    recu = bytearray()
+    while morceau := await fichier.read(64 * 1024):
+        recu.extend(morceau)
+        if len(recu) > MAX_DEPOT:
+            raise HTTPException(
+                status_code=413,
+                detail=f"ce fichier dépasse {MAX_DEPOT // (1024 * 1024)} Mo")
+    if not recu:
+        raise HTTPException(status_code=422, detail="ce fichier est vide")
+
+    # Le fichier passe par le disque parce que pypdf et python-docx veulent un
+    # chemin. Il est ecrit sous un nom que NOUS choisissons : celui du client ne
+    # decide d'aucun chemin.
+    with tempfile.TemporaryDirectory() as bac:
+        chemin = Path(bac) / f"depot{suffixe}"
+        chemin.write_bytes(bytes(recu))
+        texte, souci = ingest.extract(chemin)
+    if souci:
+        raise HTTPException(status_code=422, detail=souci)
+
+    ok, message = file.deposer(texte, nom)
+    if not ok:
+        raise HTTPException(status_code=409, detail=message)
+    return {"message": message, "signes": len(texte)}
+
+
+@app.get("/profil")
+def profil(request: Request, jeton: str = Depends(jeton_ok)):
+    """La derniere proposition, et rien de plus : elle attend d'etre acceptee."""
+    dernier = depot.dernier()
+    propose = (dernier or {}).get("propose") or {}
+    # L'onglet reste « Réglages » : le profil vit sous lui, et
+    # l'architecture a quatre onglets etait une decision, pas un hasard.
+    return page(request, "profil.html", onglet="reglages",
+                fichier=(dernier or {}).get("fichier", ""),
+                propose=propose,
+                non_etaye=propose.get("non_etaye") or [],
+                questions=propose.get("a_confirmer") or [],
+                illisible=propose.get("illisible") or [])
 
 
 @app.post("/api/generer")
