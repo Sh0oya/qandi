@@ -262,6 +262,11 @@ def refus_lisible(request: Request, exc: HTTPException):
 def page(request: Request, gabarit: str, session: _comptes.Session, **contexte):
     contexte.setdefault("comptes", suivi.counts())
     contexte.setdefault("moi", {"courriel": session.courriel})
+    # UNE REQUETE DE PLUS PAR ECRAN, ET ELLE EST JUSTIFIEE. Sans ce chiffre dans
+    # l'en-tete, les questions s'accumulent dans une page que personne n'a de
+    # raison d'ouvrir : c'est exactement ce qui s'est passe — 99 en attente,
+    # aucune reponse. C'est un `count` sur un index partiel, pas une lecture.
+    contexte.setdefault("questions_en_attente", parcours.combien_ouvertes())
     return gabarits.TemplateResponse(request, gabarit, contexte)
 
 
@@ -401,6 +406,12 @@ def accueil(request: Request, session: _comptes.Session = Depends(locataire)):
             {"nombre": len(a_evaluer), "titre": "Pistes pas encore évaluées",
              "detail": "Quatre-vingts secondes chacune, en fond. Tu peux trier avant la fin.",
              "action": "Évaluer", "href": "/trouver", "teinte": "turquoise"},
+            # Une question sans reponse est un trou dans le prochain CV. Elle a
+            # donc sa place dans la liste de ce qui attend une decision, au meme
+            # titre qu'une relance.
+            {"nombre": parcours.combien_ouvertes(), "titre": "Questions sans réponse",
+             "detail": "Ce que ton CV ne dit pas, et qui manque à chaque rédaction.",
+             "action": "Répondre", "href": "/profil", "teinte": "moutarde"},
         ]
         a_faire = [t for t in a_faire if t["nombre"] > 0]
 
@@ -542,7 +553,7 @@ def profil(request: Request, session: _comptes.Session = Depends(locataire)):
     """
     with dedans(session):
         propose = depot.fusionne()
-        return page(request, "profil.html", session, onglet="reglages",
+        return page(request, "profil.html", session, onglet="profil",
                     fichier=" · ".join(propose.get("fichiers") or []),
                     lus=len(propose.get("fichiers") or []),
                     maximum=depot.MAX_DEPOTS,

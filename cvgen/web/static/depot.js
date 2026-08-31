@@ -20,22 +20,32 @@
     zone.appendChild(el);
   }
 
+  function choisis() {
+    return (champ.files) ? Array.prototype.slice.call(champ.files) : [];
+  }
+
   champ.addEventListener("change", function () {
-    var f = champ.files && champ.files[0];
-    nom.textContent = f ? f.name : "";
-    bouton.disabled = !f;
+    var f = choisis();
+    nom.textContent = f.length
+      ? (f.length === 1 ? f[0].name : f.length + " fichiers : " +
+         f.map(function (x) { return x.name; }).join(", "))
+      : "";
+    bouton.disabled = !f.length;
+    bouton.textContent = f.length > 1 ? "Lire ces " + f.length + " CV" : "Lire ce CV";
     zone.innerHTML = "";
   });
 
   bouton.addEventListener("click", function () {
-    var f = champ.files && champ.files[0];
-    if (!f) return;
+    var f = choisis();
+    if (!f.length) return;
     var mot = bouton.textContent;
     bouton.disabled = true;
     bouton.textContent = "Lecture…";
 
     var corps = new FormData();
-    corps.append("fichier", f);
+    // MEME NOM DE CHAMP POUR CHAQUE FICHIER : c'est ainsi qu'un multipart porte
+    // une liste, et c'est ce que FastAPI attend derriere `list[UploadFile]`.
+    f.forEach(function (x) { corps.append("fichier", x); });
 
     fetch("/api/profil/deposer", { method: "POST", body: corps })
       .then(function (r) {
@@ -45,8 +55,9 @@
         });
       })
       .then(function (d) {
-        dire(d.message + " — " + d.signes + " signes lus. La lecture prend une minute environ ; "
-             + "elle apparaîtra sur la page Profil.");
+        dire(d.message + " — " + d.signes + " signes lus, " + d.deposes + " CV sur "
+             + d.maximum + ". Compte une minute par document ; le résultat "
+             + "apparaîtra sur la page Profil.");
       })
       .catch(function (e) { dire(e.message, true); })
       .finally(function () {

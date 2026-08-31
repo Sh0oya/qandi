@@ -119,18 +119,23 @@
         technologies, chiffres — chacun accompagné de <b>la phrase du CV dont il
         sort</b>. Rien n’est enregistré tant que tu n’as pas relu.
       </p>
+      <p class="reglages__mot">
+        <b>Jusqu’à dix d’un coup.</b> Plusieurs versions valent mieux qu’une : elles
+        sont rapprochées avant qu’on te pose la moindre question, et une expérience
+        confirmée par cinq documents pèse plus qu’une vue une seule fois.
+      </p>
 
       <p>
         <label class="btn btn--contour" for="cv-fichier" style="cursor:pointer">
-          Choisir un fichier
+          Choisir des fichiers
         </label>
-        <input id="cv-fichier" type="file" accept=".pdf,.docx,.txt,.md" class="hors-vue">
+        <input id="cv-fichier" type="file" multiple accept=".pdf,.docx,.txt,.md" class="hors-vue">
         <span id="cv-nom" class="mono doux"></span>
       </p>
 
       <p>
         <button class="btn btn--plein" type="button" id="cv-deposer" disabled>Lire ce CV</button>
-        <a class="btn btn--contour" href="/profil">Voir la dernière lecture</a>
+        <a class="btn btn--contour" href="/profil">Ouvrir mon profil</a>
       </p>
 
       <p class="reglages__mot doux">

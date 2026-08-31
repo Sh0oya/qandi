@@ -28,15 +28,42 @@
 
   var discussion = new window.Qandi.Discussion(socle, { dire: dire });
 
+  /* Le bouton « Ranger » portait le compte rendu par le serveur AU CHARGEMENT.
+     Sur un profil a jour il vaut zero : le bouton naissait desactive, et
+     repondre a trois questions ne le reveillait pas. La seule facon de ranger
+     etait de recharger la page — ce que personne ne devine. */
+  var ranger = document.querySelector('[data-agir="verser"]');
+  var enAttente = parseInt((ranger && ranger.dataset.attente) || "0", 10) || 0;
+
+  function rafraichirRanger() {
+    if (!ranger) return;
+    ranger.disabled = enAttente === 0;
+    ranger.textContent = enAttente
+      ? "Ranger " + enAttente + " réponse" + (enAttente > 1 ? "s" : "") + " dans mon profil"
+      : "Rien à ranger pour l’instant";
+  }
+  rafraichirRanger();
+
+  document.addEventListener("qandi:reponse", function () {
+    enAttente += 1;
+    rafraichirRanger();
+  });
+
   document.addEventListener("click", function (ev) {
     var b = ev.target.closest("[data-agir]");
     if (!b) return;
     if (b.dataset.agir === "plus-de-questions") return discussion.demander(b);
     if (b.dataset.agir === "verser") {
       return discussion.verser(b).then(function () {
+        enAttente = 0;
         // Le profil a change : on le relit plutot que de deviner ce qui s'y
         // trouve maintenant. Un ecran qui affirme sans avoir relu ment tot ou
         // tard, et c'est precisement ce que cet outil combat.
+        //
+        // Le compte rendu, lui, survit au rechargement : il vit dans
+        // `sessionStorage` et ne s'efface que sur la croix. Il partait avec la
+        // page, c'est-a-dire avant d'avoir ete lu — et c'est justement le
+        // message qu'il ne faut pas rater.
         setTimeout(function () { location.reload(); }, 2500);
       }).catch(function () { /* le message est deja affiche */ });
     }

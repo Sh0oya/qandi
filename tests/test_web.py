@@ -481,6 +481,50 @@ class Ecrans(Socle):
         self.assertIn("alice@exemple.test", self.client.get("/suivre").text)
         self.assertIn("bob@exemple.test", self.autre.get("/suivre").text)
 
+    def test_le_profil_a_une_porte_dans_l_en_tete(self):
+        """Il n'y en avait aucune : le seul chemin etait un bouton enterre dans
+        Reglages, appele « Voir la derniere lecture » — ce qui ne decrit plus la
+        page depuis qu'on y repond aux questions."""
+        for chemin in ("/accueil", "/trouver", "/suivre", "/reglages"):
+            with self.subTest(ecran=chemin):
+                self.assertIn('href="/profil"', self.client.get(chemin).text)
+
+    def test_ce_n_est_pas_un_cinquieme_onglet(self):
+        """Passer de sept onglets a quatre etait une decision. Le profil n'est
+        pas une destination de travail comme Suivre ou Trouver : c'est « mes
+        affaires », et cette place existe deja en haut a droite."""
+        import re
+
+        onglets = re.search(r'<nav class="onglets".*?</nav>',
+                            self.client.get("/accueil").text, re.S).group(0)
+        self.assertNotIn("/profil", onglets)
+        self.assertEqual(onglets.count("role=\"tab\""), 4)
+
+    def test_l_en_tete_compte_les_questions_en_attente(self):
+        """Sans un chiffre quelque part, elles s'accumulent dans un ecran que
+        personne n'a de raison d'ouvrir — 99 en attente, aucune reponse."""
+        from cvgen.app import bienvenue, espace
+
+        self.assertNotIn("compte-actuel__attente", self.client.get("/suivre").text)
+        with espace.sous(self.alice.utilisateur, self.comptes.client(self.alice)):
+            bienvenue.ouvrir_questions(["Une question qui attend une reponse."], "essai")
+
+        page = self.client.get("/suivre").text
+        self.assertIn("compte-actuel__attente", page)
+        self.assertIn("1 question(s) en attente", page)
+        # Et pas chez le voisin.
+        self.assertNotIn("compte-actuel__attente", self.autre.get("/suivre").text)
+
+    def test_l_accueil_liste_les_questions_a_repondre(self):
+        """Une question sans reponse est un trou dans le prochain CV : elle a sa
+        place dans ce qui attend une decision, au meme titre qu'une relance."""
+        from cvgen.app import bienvenue, espace
+
+        self.assertNotIn("Questions sans réponse", self.client.get("/accueil").text)
+        with espace.sous(self.alice.utilisateur, self.comptes.client(self.alice)):
+            bienvenue.ouvrir_questions(["Une question qui attend une reponse."], "essai")
+        self.assertIn("Questions sans réponse", self.client.get("/accueil").text)
+
     def test_la_sortie_est_un_post_et_pas_un_lien(self):
         """Un GET qui deconnecte se declenche depuis n'importe quelle image
         distante, et suffirait a faire sortir quelqu'un a chaque page chargee."""

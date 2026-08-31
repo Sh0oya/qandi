@@ -135,28 +135,62 @@
       s'arretent jamais — `a_confirmer` a chaque depot, `missing_info` a chaque
       generation.
     #}
-    {% if groupes %}
-      <section class="panneau" aria-labelledby="t-questions">
-        <div class="bandeau bandeau--turquoise">
-          <h2 id="t-questions">{{ ouvertes }} question{{ 's' if ouvertes > 1 }} en attente</h2>
-          <p>Chaque réponse rejoint ton profil avec la citation qui la prouve.
-             Ce qu’elle ne prouve pas n’entre pas.</p>
-        </div>
-        <div class="panneau__corps">
+    {#
+      LE PANNEAU NE DISPARAIT PAS QUAND IL EST VIDE. Il etait conditionne aux
+      questions ouvertes : plus de question, plus de panneau — donc plus de
+      bouton pour en demander d'autres ni pour ranger ce qui attend. L'ecran
+      devenait une impasse au moment precis ou la personne venait de tout
+      traiter, c'est-a-dire au moment ou elle avait le mieux travaille.
+    #}
+    <section class="panneau" aria-labelledby="t-questions">
+      <div class="bandeau bandeau--turquoise">
+        <h2 id="t-questions">
+          {%- if ouvertes %}{{ ouvertes }} question{{ 's' if ouvertes > 1 }} en attente
+          {%- else %}Aucune question en attente{% endif %}
+        </h2>
+        <p>Chaque réponse rejoint ton profil avec la citation qui la prouve.
+           Ce qu’elle ne prouve pas n’entre pas.</p>
+      </div>
+      <div class="panneau__corps">
+        {% if groupes %}
           {% include "_questions.html" with context %}
-
-          <div class="profil__actions">
-            <button type="button" class="discret" data-agir="plus-de-questions">
-              Demander d’autres questions
-            </button>
-            <button type="button" class="btn btn--plein" data-agir="verser"
-                    {% if not a_verser %}disabled{% endif %}>
-              Ranger {{ a_verser | length }} réponse{{ 's' if a_verser | length > 1 }} dans mon profil
-            </button>
+        {% else %}
+          {#
+            Le socle `data-discussion` existe meme sans question : c'est lui que
+            le script accroche, et c'est la que le compte rendu de rangement
+            s'affiche. Sans lui, le bouton « Ranger » n'aurait nulle part ou
+            rendre son resultat.
+          #}
+          <div class="questions" data-discussion>
+            <p class="questions__mot" style="margin:0">
+              Tu as répondu à tout ce qui attendait. Le modèle peut relire ton
+              profil et voir ce qui manque encore&nbsp;; chaque CV rédigé en
+              soulèvera d’autres au passage.
+            </p>
+            <div class="attente" data-attente hidden>
+              <span class="attente__point"></span>
+              <span data-attente-mot>préparation…</span>
+            </div>
+            <div data-verse></div>
           </div>
+        {% endif %}
+
+        <div class="profil__actions">
+          <button type="button" class="discret" data-agir="plus-de-questions">
+            Demander d’autres questions
+          </button>
+          {#
+            `data-attente` porte le compte au chargement ; le script le tient à
+            jour ensuite. Le libellé est écrit par le script dès le départ, pour
+            qu’il n’existe qu’un seul endroit où cette phrase se compose.
+          #}
+          <button type="button" class="btn btn--plein" data-agir="verser"
+                  data-attente="{{ a_verser | length }}" disabled>
+            Ranger {{ a_verser | length }} réponse{{ 's' if a_verser | length > 1 }} dans mon profil
+          </button>
         </div>
-      </section>
-    {% endif %}
+      </div>
+    </section>
 
     {# ----------------------------------------------------------- les experiences #}
     {% if propose.experiences %}

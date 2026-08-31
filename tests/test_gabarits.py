@@ -32,6 +32,8 @@ POSEES_AILLEURS = {
     "visite", "visite__voile", "visite__haut", "visite__compte", "visite__croix",
     "visite__titre", "visite__mot", "visite__bas", "visite__passer", "visite__cible",
     "repondue", "repondue__q", "repondue__r",
+    "avis", "avis--ok", "avis--refus", "avis--note", "avis__corps",
+    "avis__titre", "avis__fermer",
 }
 
 

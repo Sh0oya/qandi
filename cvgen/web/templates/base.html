@@ -67,10 +67,26 @@
       depuis n'importe quelle image distante, et suffirait a faire sortir
       quelqu'un de son compte a chaque chargement de page.
     #}
-    <form method="post" action="/sortir" class="compte-actuel">
-      <span class="compte-actuel__nom" title="{{ moi.courriel }}">{{ moi.courriel }}</span>
-      <button type="submit" class="btn btn--contour compte-actuel__sortir">Sortir</button>
-    </form>
+    <div class="compte-actuel">
+      {#
+        LA PORTE DU PROFIL, ET PAS UN CINQUIEME ONGLET. Passer de sept onglets a
+        quatre etait une decision ; en rajouter un la deferait. Le profil n'est
+        pas une destination de travail comme Suivre ou Trouver, c'est « mes
+        affaires » — et cette place existe deja, en haut a droite, ou l'adresse
+        s'affichait sans rien faire.
+      #}
+      <a class="compte-actuel__lien" href="/profil"
+         {% if onglet == 'profil' %}aria-current="page"{% endif %}
+         title="Ton profil{% if questions_en_attente %} — {{ questions_en_attente }} question(s) en attente{% endif %}">
+        <span class="compte-actuel__nom">{{ moi.courriel }}</span>
+        {% if questions_en_attente %}
+          <span class="compte-actuel__attente mono">{{ questions_en_attente }}</span>
+        {% endif %}
+      </a>
+      <form method="post" action="/sortir" style="margin:0">
+        <button type="submit" class="btn btn--contour compte-actuel__sortir">Sortir</button>
+      </form>
+    </div>
   </div>
 </header>
 

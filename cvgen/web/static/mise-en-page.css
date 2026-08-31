@@ -59,9 +59,27 @@
    teintes : « qui je suis » n'est pas un etat d'avancement, et lui donner de
    l'avocat en ferait une notion du meme ordre que le match. */
 .compte-actuel { display: flex; align-items: center; gap: 10px; margin: 0; }
+/* La porte du profil. 40 px de haut comme le bouton de theme a cote : la barre
+   fait 70 px, trois controles a 44 la rempliraient bord a bord. */
+.compte-actuel__lien {
+  display: flex; align-items: center; gap: 9px; height: 40px; padding: 0 14px;
+  border-radius: 999px; color: var(--encre-2);
+  transition: background var(--calme), color var(--calme);
+}
+.compte-actuel__lien:hover { background: var(--creux); color: var(--encre); }
+.compte-actuel__lien[aria-current="page"] { background: var(--avocat-pale); color: var(--encre); }
 .compte-actuel__nom {
   max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  font-size: 13.5px; color: var(--encre-2);
+  font-size: 13.5px;
+}
+/* Moutarde : ce qui attend. Les questions ne sont ni un avancement ni un refus,
+   elles attendent une reponse — c'est la meme teinte que la file et que les
+   relances. */
+.compte-actuel__attente {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 22px; height: 22px; padding: 0 6px; flex-shrink: 0;
+  background: var(--moutarde-pale); color: var(--encre);
+  border-radius: 999px; font-size: 12.5px;
 }
 /* 36 px et non 44 : c'est le seul controle de l'en-tete a sortir de la regle,
    pour la meme raison que le bouton de theme y est a 40 — la barre fait 70 px
@@ -301,8 +319,27 @@
 .refus p { margin: 0 0 8px; font-size: 14px; }
 .refus ul { margin: 0; padding-left: 20px; font-size: 13.5px; line-height: 1.6;
             color: var(--encre-2); }
-.verse__ok { margin: 16px 0 0; padding: 13px 16px; background: var(--avocat-pale);
-             border-radius: var(--r-carte); font-size: 14px; }
+/* --- l'avis : un compte rendu qui reste jusqu'a ce qu'on le ferme ---
+   Aucune minuterie. Une notification de succes s'efface toute seule parce
+   qu'elle n'appelle aucune action ; un refus, si — il dit ce qui n'est pas
+   entre et ce qu'il faudrait reformuler. */
+.avis { display: flex; align-items: flex-start; gap: 12px; margin-top: 16px;
+        padding: 15px 17px; border-radius: var(--r-carte); }
+.avis + .avis { margin-top: 10px; }
+.avis--ok    { background: var(--avocat-pale); }
+.avis--refus { background: var(--terre-pale); }
+.avis--note  { background: var(--creux); }
+.avis__corps { flex: 1; min-width: 0; }
+.avis__titre { margin: 0; font-size: 14px; line-height: 1.55; }
+.avis__corps ul { margin: 9px 0 0; padding-left: 20px; font-size: 13.5px;
+                  line-height: 1.6; color: var(--encre-2); }
+.avis__fermer {
+  width: 30px; height: 30px; flex-shrink: 0; display: grid; place-items: center;
+  background: transparent; border: 0; border-radius: var(--r-bol); cursor: pointer;
+  font-size: 20px; line-height: 1; color: var(--encre-2);
+  transition: background var(--calme), color var(--calme);
+}
+.avis__fermer:hover { background: rgba(47, 50, 42, .08); color: var(--encre); }
 
 /* Le mot que porte un refus ou une confirmation, en tete d'ecran. */
 .souci { margin: 0 0 18px; padding: 14px 17px; background: var(--terre-pale);
