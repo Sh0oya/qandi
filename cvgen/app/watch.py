@@ -39,6 +39,7 @@ from cvgen.adapters import offers as connectors
 from cvgen.core.adresse import adresse_publique, scheme_permis
 from . import applications as _apps
 from . import espace
+from . import profile as _profil
 from cvgen.adapters.offers.base import UA, ConnectorError
 
 # `.scout.json` a disparu : les offres vivent desormais dans le magasin unique.
@@ -144,8 +145,8 @@ def load_config() -> dict:
     recherche, elle n'a rien a faire dans le prompt du modele.
     """
     try:
-        raw = json.loads(espace.profil_json().read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError, espace.HorsLocataire):
+        raw = _profil.ligne().get("contenu") or {}
+    except Exception:                                          # noqa: BLE001
         return dict(DEFAULT_VEILLE)
     veille = raw.get("veille")
     if not isinstance(veille, dict):
@@ -460,8 +461,8 @@ def _profile_raw() -> dict:
     sert a construire des requetes.
     """
     try:
-        return json.loads(espace.profil_json().read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError, espace.HorsLocataire):
+        return _profil.ligne().get("contenu") or {}
+    except Exception:                                          # noqa: BLE001
         return {}
 
 

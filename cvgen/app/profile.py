@@ -1,17 +1,31 @@
-"""Chargement des sources : profil JSON filtre + corpus extrait des anciens CV.
+"""Le profil du locataire : la source de verite de tout ce qui s'ecrit.
 
-Le filtre est une whitelist : une cle inconnue n'est pas envoyee au modele, meme si
-elle apparait plus tard dans le fichier. C'est la sa valeur reelle. Les cles
-strategiques que ce filtre protegeait a l'origine (voie Asie, fourchettes de salaire,
-arbitrages, offres suivies) ont ete retirees du profil lors de la reconstruction du
-01/08/2026 : elles ne subsistent que dans `meta.usage`, qui decrit le filtre lui-meme
-et reste exclu a ce titre.
+Le filtre est une liste blanche : une cle inconnue n'est pas envoyee au modele,
+meme si elle apparait plus tard dans le profil. C'est la sa valeur reelle.
 
-`chiffres_verifies` et `formulations_fortes` sont en revanche du contenu de premiere
-valeur : le premier est la liste des metriques verifiees, donc l'antidote direct aux
-chiffres inventes ; le second est le corpus deja distille en cinq formulations avec
-leur justification. Les exclure obligeait le modele a redecouvrir dans 88 Ko de corpus
-ce que 1,6 Ko de profil disaient deja mieux.
+`chiffres_verifies` et `formulations_fortes` sont du contenu de premiere valeur :
+le premier est la liste des metriques verifiees, donc l'antidote direct aux
+chiffres inventes ; le second est le corpus deja distille en cinq formulations
+avec leur justification. Les exclure obligeait le modele a redecouvrir dans 88 Ko
+de corpus ce que 1,6 Ko de profil disaient deja mieux.
+
+IL A QUITTE LE DISQUE POUR LA BASE, ET CE N'ETAIT PAS UN DETAIL. `profil.contenu`,
+`profil.corpus`, `profil.cible` et `profil.garde_fous` existaient depuis
+`001_socle.sql` et personne ne les lisait : le code allait chercher
+`profil/profile.json` et `profil/corpus.txt` sur le disque de la machine. Trois
+choses le rendaient intenable :
+
+    - **un deuxieme serveur ne voit pas le disque du premier.** Le defaut
+      n'apparait pas en developpement, il apparait le jour de la mise a
+      l'echelle, sur une requete sur deux ;
+    - **une sauvegarde de base ne sauvegardait pas le profil.** On aurait
+      restaure des candidatures sans la personne a qui elles appartiennent ;
+    - **le RLS ne protege pas un fichier.** L'isolation reposait sur un chemin
+      bien construit — c'est-a-dire sur la discipline, exactement ce que le
+      passage en base a servi a supprimer partout ailleurs.
+
+Le fichier reste un format d'IMPORT et d'EXPORT (`supabase/reprise_profil.py`,
+`python -m cvgen obsidian`), plus jamais une source de lecture.
 """
 from __future__ import annotations
 
@@ -45,61 +59,105 @@ STRIPPED_SUBKEYS = {
     "profile": ["statut_actuel"],
 }
 
+# Ce que l'application lit sur la ligne de profil. `contenu` porte le profil
+# structure, `corpus` les anciens documents, le reste l'identite affichable.
+COLONNES = ("nom, titre, localisation, courriel, telephone, liens, contenu, "
+            "garde_fous, cible, corpus, etape_bienvenue, bienvenue_finie_le, "
+            "visite_faite_le")
+
+# Les memes, quand 003_profil.sql n'a pas encore ete applique. On ne veut pas
+# qu'un ecran devienne blanc parce qu'une migration attend : il manquera la
+# reprise du parcours, pas le profil.
+COLONNES_SANS_003 = ("nom, titre, localisation, courriel, telephone, liens, "
+                     "contenu, garde_fous, cible, corpus")
+
 
 class SourceError(RuntimeError):
     pass
 
 
-def load_profile() -> dict:
-    if not espace.profil_json().exists():
-        raise SourceError(
-            f"profil introuvable : {espace.profil_json()}\n"
-            "Depose ton JSON de profil a cet emplacement."
-        )
+def ligne() -> dict:
+    """La ligne de profil du locataire courant, ou un profil vide.
+
+    Elle ne peut pas manquer : `Comptes.assurer_profil` la cree a la premiere
+    requete authentifiee. Elle peut en revanche etre VIDE, et c'est un etat
+    normal — celui d'un compte qui vient d'etre cree.
+    """
+    base = espace.base()
     try:
-        raw = json.loads(espace.profil_json().read_text(encoding="utf-8"))
-    except json.JSONDecodeError as exc:
-        raise SourceError(f"{espace.profil_json().name} n'est pas un JSON valide : {exc}") from exc
+        lignes = base.table("profil").select(COLONNES).limit(1).execute().data
+    except Exception as exc:                                   # noqa: BLE001
+        if "etape_bienvenue" not in str(exc) and "visite_faite" not in str(exc):
+            raise
+        lignes = base.table("profil").select(COLONNES_SANS_003).limit(1).execute().data
+    return dict(lignes[0]) if lignes else {}
 
-    filtered: dict = {}
-    for key in ALLOWED_KEYS:
-        if key not in raw:
+
+def enregistrer(champs: dict) -> None:
+    """Ecrit quelques colonnes du profil. Le RLS decide de qui il s'agit."""
+    if not champs:
+        return
+    espace.base().table("profil").update(champs).eq(
+        "utilisateur", espace.actuel()).execute()
+
+
+def filtrer(brut: dict) -> dict:
+    """Applique la liste blanche. C'est la seule porte vers le prompt."""
+    filtre: dict = {}
+    for cle in ALLOWED_KEYS:
+        if cle not in brut:
             continue
-        value = raw[key]
-        for subkey in STRIPPED_SUBKEYS.get(key, []):
-            if isinstance(value, dict) and subkey in value:
-                value = {k: v for k, v in value.items() if k != subkey}
-        filtered[key] = value
+        valeur = brut[cle]
+        for sous_cle in STRIPPED_SUBKEYS.get(cle, []):
+            if isinstance(valeur, dict) and sous_cle in valeur:
+                valeur = {k: v for k, v in valeur.items() if k != sous_cle}
+        filtre[cle] = valeur
+    return filtre
 
-    if "profile" not in filtered:
-        raise SourceError("le JSON de profil ne contient pas de bloc 'profile'")
-    return filtered
+
+def load_profile() -> dict:
+    contenu = ligne().get("contenu") or {}
+    if not contenu:
+        raise SourceError(
+            "ton profil est vide : depose ton CV depuis Réglages, ou reprends "
+            "le parcours de bienvenue.")
+    filtre = filtrer(contenu)
+    if "profile" not in filtre:
+        raise SourceError("le profil ne contient pas de bloc 'profile'")
+    return filtre
+
+
+def profil_pret() -> bool:
+    """Y a-t-il de quoi rediger un CV ? Sans lever, pour les ecrans."""
+    contenu = ligne().get("contenu") or {}
+    return bool(contenu.get("profile"))
 
 
 def load_rules() -> list:
-    """Garde-fous du tenant, lus **hors whitelist**.
+    """Garde-fous du locataire, lus **hors liste blanche**.
 
-    Le profil a deux consommateurs aux besoins opposes. Le prompt recoit une version
-    filtree : `garde_fous` n'a rien a y faire, les interdits y sont deja exprimes en
-    prose et 45 regles de plus ne feraient que gonfler l'entree. La validation, elle,
-    a besoin de la liste exacte. D'ou deux fonctions plutot qu'une whitelist elargie
-    qui servirait mal les deux.
+    Le profil a deux consommateurs aux besoins opposes. Le prompt recoit une
+    version filtree : `garde_fous` n'a rien a y faire, les interdits y sont deja
+    exprimes en prose et 45 regles de plus ne feraient que gonfler l'entree. La
+    validation, elle, a besoin de la liste exacte. D'ou deux fonctions plutot
+    qu'une liste blanche elargie qui servirait mal les deux.
     """
     from cvgen.core import rules as _rules
 
-    if not espace.profil_json().exists():
+    donnees = ligne()
+    contenu = donnees.get("contenu") or {}
+    if not contenu:
         return []
-    try:
-        raw = json.loads(espace.profil_json().read_text(encoding="utf-8"))
-    except json.JSONDecodeError:
-        return []
-    return _rules.derive(raw)
+    # Les garde-fous derives du contenu, plus ceux poses explicitement sur la
+    # colonne dediee. La colonne existe pour ce qu'aucune derivation ne peut
+    # deviner — un interdit dicte par la personne elle-meme.
+    regles = list(_rules.derive(contenu))
+    regles += [r for r in (donnees.get("garde_fous") or []) if str(r).strip()]
+    return regles
 
 
 def load_corpus() -> str:
-    if not espace.corpus_txt().exists():
-        return ""
-    return espace.corpus_txt().read_text(encoding="utf-8", errors="replace").strip()
+    return str(ligne().get("corpus") or "").strip()
 
 
 def profile_block() -> str:
@@ -122,13 +180,18 @@ def profile_block() -> str:
 
 
 def corpus_status() -> str:
-    if not espace.corpus_txt().exists():
-        return "corpus absent (lance : python -m cvgen ingest)"
-    size = espace.corpus_txt().stat().st_size
-    return f"corpus {espace.corpus_txt().name} : {size // 1024} Ko"
+    taille = len(load_corpus())
+    if not taille:
+        return "corpus absent (dépose tes anciens CV depuis Réglages)"
+    return f"corpus : {taille // 1024} Ko"
 
 
 def sources_present() -> list[Path]:
+    """Les PDF sources encore sur le disque du locataire.
+
+    Ils restent des fichiers : ce sont des pieces jointes, pas de la donnee
+    structuree, et `ingest` en tire le corpus qui, lui, part en base.
+    """
     dossier = espace.sources()
     if not dossier.exists():
         return []

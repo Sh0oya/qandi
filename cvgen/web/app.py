@@ -49,10 +49,16 @@ from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
 
 from cvgen.app import applications as apps
+# `parcours` et non `accueil` : `accueil` est deja le nom de la route du
+# tableau de bord, et la fonction de route ecrase le module a l'import.
+# Le collision se voyait a l'execution — « 'function' object has no
+# attribute 'etat' » — et pas une seconde plus tot.
+from cvgen.app import bienvenue as parcours
 from cvgen.app import comptes as _comptes
 from cvgen.app import depot
 from cvgen.app import espace
 from cvgen.app import ingest
+from cvgen.app import profile as _profil
 from cvgen.app import tracking as suivi
 from cvgen.app import watch as veille
 from cvgen.settings import load_config
@@ -196,6 +202,29 @@ def locataire_ou_cle(
     raise Dehors()
 
 
+class ParcoursInacheve(HTTPException):
+    """307 vers /bienvenue. Ni une erreur, ni un refus : un detour."""
+
+    def __init__(self) -> None:
+        super().__init__(status_code=307, detail="parcours de bienvenue à terminer")
+
+
+def _exiger_le_parcours() -> None:
+    """A appeler DANS le contexte : le tableau de bord suppose un profil.
+
+    POURQUOI UN GARDE PLUTOT QU'UN BANDEAU. Un tableau de bord sans profil ne
+    montre rien, ne genere rien, et n'explique pas pourquoi : « Trouver » rend
+    une liste vide qui ressemble a « aucune offre ne correspond » alors que la
+    vraie cause est qu'on ne sait pas encore qui cherche. La premiere generation,
+    elle, echoue apres quatre-vingts secondes d'attente et un appel modele paye.
+
+    Le detour n'est pas un mur : chaque etape du parcours se passe en un clic.
+    Ce qui est exige, c'est d'avoir vu ce que l'outil attend.
+    """
+    if not parcours.etat()["finie"]:
+        raise ParcoursInacheve()
+
+
 @contextmanager
 def dedans(session: _comptes.Session):
     """Le contexte du locataire pour la duree d'un traitement.
@@ -208,6 +237,13 @@ def dedans(session: _comptes.Session):
     with espace.sous(session.utilisateur, comptes.client(session)):
         espace.preparer()
         yield
+
+
+@app.exception_handler(307)
+def vers_le_parcours(request: Request, exc: HTTPException):
+    if "text/html" not in (request.headers.get("accept") or ""):
+        return JSONResponse({"detail": exc.detail, "bienvenue": True}, status_code=409)
+    return RedirectResponse(url="/bienvenue", status_code=303)
 
 
 @app.exception_handler(401)
@@ -270,9 +306,26 @@ def faire_entrer(request: Request,
             {"mode": "entrer", "souci": "Qandi n’arrive pas à joindre sa base.",
              "courriel": courriel}, status_code=503)
 
-    reponse = RedirectResponse(url="/suivre", status_code=303)
+    reponse = RedirectResponse(url=_ou_aller(session), status_code=303)
     _poser_session(reponse, session)
     return reponse
+
+
+def _ou_aller(session: _comptes.Session) -> str:
+    """Ou envoyer quelqu'un qui vient d'entrer.
+
+    Sans ce detour decide ici, la connexion renvoyait vers /suivre, qui renvoyait
+    vers /bienvenue : deux redirections pour arriver au meme endroit. Un
+    navigateur les suit sans broncher ; une extension ou un client HTTP, non —
+    et la deuxieme rend 409, ce qui ressemble a un echec de connexion.
+    """
+    try:
+        with dedans(session):
+            return "/suivre" if parcours.etat()["finie"] else "/bienvenue"
+    except Exception:                                          # noqa: BLE001
+        # La base peut etre momentanement muette : on entre quand meme, et
+        # l'ecran suivant dira ce qui ne va pas.
+        return "/suivre"
 
 
 @app.get("/creer", response_class=HTMLResponse)
@@ -326,6 +379,7 @@ def racine(session: _comptes.Session = Depends(locataire)):
 @app.get("/accueil")
 def accueil(request: Request, session: _comptes.Session = Depends(locataire)):
     with dedans(session):
+        _exiger_le_parcours()
         entrees = suivi.load_entries()
         nombres = suivi.counts()
 
@@ -380,7 +434,11 @@ def accueil(request: Request, session: _comptes.Session = Depends(locataire)):
                                  "quand": r["quand"]})
 
         dernier = apps.last_run()
+        # La visite ne coute une requete de plus que sur cet ecran-la, et une
+        # seule fois : `visite_faite_le` la retire des le premier pas.
+        etat_parcours = parcours.etat()
         return page(request, "accueil.html", session, onglet="accueil", comptes=nombres,
+                    visite=not etat_parcours["visite_faite"],
                     a_faire=a_faire, entonnoir=entonnoir, activite=activite,
                     veille={"quand": jour(dernier), "lues": None,
                             "retenues": len(veille.load().get("offers", [])),
@@ -390,6 +448,7 @@ def accueil(request: Request, session: _comptes.Session = Depends(locataire)):
 @app.get("/trouver")
 def trouver(request: Request, session: _comptes.Session = Depends(locataire)):
     with dedans(session):
+        _exiger_le_parcours()
         donnees = veille.load()
         offres = []
         for o in donnees.get("offers", []):
@@ -418,6 +477,7 @@ def trouver(request: Request, session: _comptes.Session = Depends(locataire)):
 @app.get("/suivre")
 def suivre(request: Request, session: _comptes.Session = Depends(locataire)):
     with dedans(session):
+        _exiger_le_parcours()
         entrees = suivi.load_entries()
         colonnes = {e: [] for e in apps.BOARD_STAGES}
         refusees = []
@@ -433,6 +493,7 @@ def suivre(request: Request, session: _comptes.Session = Depends(locataire)):
 @app.get("/debrief/{cle:path}")
 def debrief(request: Request, cle: str, session: _comptes.Session = Depends(locataire)):
     with dedans(session):
+        _exiger_le_parcours()
         entree = suivi.entry(cle)
         if entree is None:
             # 404 QUELLE QUE SOIT LA RAISON. La candidature d'un autre locataire
@@ -483,6 +544,169 @@ def profil(request: Request, session: _comptes.Session = Depends(locataire)):
                     non_etaye=propose.get("non_etaye") or [],
                     questions=propose.get("a_confirmer") or [],
                     illisible=propose.get("illisible") or [])
+
+
+# ------------------------------------------------------------------ bienvenue
+
+
+class Identite(BaseModel):
+    nom: str = ""
+    titre: str = ""
+    localisation: str = ""
+    courriel: str = ""
+    telephone: str = ""
+    liens: list[str] = []
+
+
+class Reponse(BaseModel):
+    id: str
+    texte: str = ""
+
+
+class CibleVoulue(BaseModel):
+    role: str = ""
+    horizon: str = "deux ans"
+    titres: list[str] = []
+    lieu: str = ""
+
+
+class Etape(BaseModel):
+    etape: str
+
+
+@app.get("/bienvenue")
+def bienvenue(request: Request, session: _comptes.Session = Depends(locataire)):
+    with dedans(session):
+        etat = parcours.etat()
+        propose = (depot.dernier() or {}).get("propose") or {}
+        return gabarits.TemplateResponse(request, "bienvenue.html", {
+            "onglet": "", "moi": {"courriel": session.courriel},
+            "etat": etat, "etapes": parcours.ETAPES, "titres": parcours.TITRES,
+            "etiquettes": parcours.ETIQUETTES,
+            "propose": propose,
+            "non_etaye": propose.get("non_etaye") or [],
+            "questions": parcours.questions_ouvertes(),
+            "repondues": parcours.questions_repondues(limite=20),
+            "cible": parcours.cible_actuelle(),
+            "file": file.instantane(session.utilisateur),
+        })
+
+
+@app.post("/api/bienvenue/identite")
+def bienvenue_identite(corps: Identite,
+                       session: _comptes.Session = Depends(locataire)):
+    with dedans(session):
+        try:
+            parcours.poser_identite(corps.model_dump())
+        except parcours.BienvenueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        return parcours.etat() | {"profil": None}
+
+
+@app.post("/api/bienvenue/etape")
+def bienvenue_etape(corps: Etape, session: _comptes.Session = Depends(locataire)):
+    """Avancer, revenir, ou passer. Une etape sautee reste sautable plus tard."""
+    with dedans(session):
+        try:
+            parcours.avancer(corps.etape)
+        except parcours.BienvenueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        return parcours.etat() | {"profil": None}
+
+
+@app.get("/api/bienvenue/lecture")
+def bienvenue_lecture(session: _comptes.Session = Depends(locataire)):
+    """Ou en est la lecture du CV. L'ecran interroge, il n'attend pas bloque.
+
+    Une extraction prend de trente a quatre-vingts secondes. Tenir la requete
+    HTTP ouverte pendant ce temps immobilise un thread du pool, et le premier
+    proxy venu la coupe a soixante secondes — sans que rien ne le dise a la
+    personne, qui voit une page qui charge puis une erreur.
+    """
+    with dedans(session):
+        dernier = depot.dernier() or {}
+        instant = file.instantane(session.utilisateur)
+        propose = dernier.get("propose") or {}
+        return {
+            "pret": bool(propose),
+            "en_cours": bool(instant["actif"]) or instant["en_file"] > 0,
+            "etape": (instant["actif"] or {}).get("etape", ""),
+            "fichier": dernier.get("fichier", ""),
+            "experiences": len(propose.get("experiences") or []),
+            "questions": len(propose.get("a_confirmer") or []),
+            "non_etaye": len(propose.get("non_etaye") or []),
+        }
+
+
+@app.post("/api/bienvenue/accepter")
+def bienvenue_accepter(session: _comptes.Session = Depends(locataire)):
+    with dedans(session):
+        dernier = depot.dernier() or {}
+        propose = dernier.get("propose") or {}
+        if not propose:
+            raise HTTPException(status_code=409,
+                                detail="aucune lecture de CV à accepter")
+        return parcours.accepter_depot(propose)
+
+
+@app.post("/api/bienvenue/questions")
+def bienvenue_questions(session: _comptes.Session = Depends(locataire)):
+    with dedans(session):
+        try:
+            return parcours.prochaines_questions(config)
+        except parcours.BienvenueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        except Exception as exc:                             # noqa: BLE001
+            premiere = str(exc).splitlines()[0] if str(exc) else type(exc).__name__
+            raise HTTPException(status_code=503, detail=premiere) from exc
+
+
+@app.post("/api/bienvenue/repondre")
+def bienvenue_repondre(corps: Reponse,
+                       session: _comptes.Session = Depends(locataire)):
+    with dedans(session):
+        try:
+            if corps.texte.strip():
+                parcours.repondre(corps.id, corps.texte)
+            else:
+                # « Je ne sais pas » est une reponse : elle ferme la question
+                # sans mentir. Sans ce geste, la seule facon d'avancer serait
+                # d'inventer quelque chose.
+                parcours.passer(corps.id)
+        except parcours.BienvenueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        return {"restantes": len(parcours.questions_ouvertes())}
+
+
+@app.post("/api/bienvenue/verser")
+def bienvenue_verser(session: _comptes.Session = Depends(locataire)):
+    with dedans(session):
+        try:
+            return parcours.verser(config)
+        except parcours.BienvenueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        except Exception as exc:                             # noqa: BLE001
+            premiere = str(exc).splitlines()[0] if str(exc) else type(exc).__name__
+            raise HTTPException(status_code=503, detail=premiere) from exc
+
+
+@app.post("/api/bienvenue/cible")
+def bienvenue_cible(corps: CibleVoulue,
+                    session: _comptes.Session = Depends(locataire)):
+    with dedans(session):
+        try:
+            parcours.poser_cible(corps.model_dump())
+        except parcours.BienvenueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        return parcours.etat() | {"profil": None}
+
+
+@app.post("/api/bienvenue/visite")
+def bienvenue_visite(session: _comptes.Session = Depends(locataire)):
+    """La visite guidee a ete vue. On ne la remontre pas."""
+    with dedans(session):
+        parcours.visite_vue()
+        return {"vue": True}
 
 
 # ---------------------------------------------------------------------- api

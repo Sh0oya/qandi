@@ -39,7 +39,9 @@
      connexion qui defile fait chercher un bouton qui est deja la. */
   .porte__corps { display: grid; place-items: center; padding: 8px 24px 40px; }
 
-  .porte__bloc { width: 100%; max-width: 428px; }
+  /* Voir bienvenue.html : pas de reinitialisation globale du box-sizing. */
+  .porte__bloc { box-sizing: border-box; width: 100%; max-width: 428px;
+                 min-width: 0; }
   /* Le mot d'accueil est en serif comme tous les titres de l'outil : c'est la
      voix, elle ne change pas parce qu'on n'est pas encore entre. */
   .porte h1 { font: 400 var(--t-2xl)/1.16 var(--serif); margin: 0 0 8px; }

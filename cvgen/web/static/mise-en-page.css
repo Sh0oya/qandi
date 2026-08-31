@@ -241,6 +241,41 @@
 }
 .retour button:hover { background: rgba(244,240,226,.26); }
 
+/* ============================== la visite =============================== */
+
+/* Elle se pose PAR-DESSUS sans rien bloquer : le voile n'assombrit pas la page,
+   il capte seulement le clic qui ferme. Une visite qui grise l'interface donne
+   l'impression que l'outil est indisponible pendant qu'on la lit. */
+.visite__voile { position: fixed; inset: 0; z-index: 200; background: transparent; }
+
+.visite {
+  position: fixed; z-index: 201; padding: 18px 20px 16px;
+  background: var(--carte); border-radius: var(--r-panneau);
+  box-shadow: 0 3px 10px rgba(47,50,42,.12), 0 24px 56px rgba(47,50,42,.24);
+}
+.visite__haut { display: flex; align-items: center; justify-content: space-between; }
+.visite__compte { font-size: var(--t-xs); color: var(--encre-2); }
+.visite__croix {
+  width: 30px; height: 30px; display: grid; place-items: center;
+  background: transparent; border: 0; border-radius: var(--r-bol);
+  font-size: 20px; line-height: 1; color: var(--encre-2); cursor: pointer;
+}
+.visite__croix:hover { background: var(--creux); color: var(--encre); }
+.visite__titre { margin: 8px 0 0; font: 400 var(--t-lg)/1.2 var(--serif); }
+.visite__mot { margin: 8px 0 0; font-size: 14px; line-height: 1.6; color: var(--encre-2); }
+.visite__bas { display: flex; align-items: center; justify-content: space-between;
+               gap: 12px; margin-top: 16px; }
+.visite__passer { background: none; border: 0; cursor: pointer; padding: 0;
+                  font: 400 13.5px var(--sans); color: var(--encre-2);
+                  text-decoration: underline; text-underline-offset: 3px; }
+.visite__passer:hover { color: var(--encre); }
+
+/* Ce dont on parle porte l'avocat, la teinte de l'avancement — et rien d'autre
+   ne bouge : agrandir ou deplacer la cible ferait sauter la mise en page
+   derriere le cadre. */
+.visite__cible { position: relative; z-index: 202;
+                 box-shadow: 0 0 0 3px var(--avocat-mi); border-radius: 999px; }
+
 /* =============================== le chantier ============================= */
 
 .chantier { max-width: 720px; margin: 64px auto; padding: 0 36px; }

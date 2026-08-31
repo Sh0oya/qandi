@@ -1,0 +1,463 @@
+<!doctype html>
+<html lang="fr" data-theme="clair">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bienvenue — Qandi</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='15' fill='%23456135'/><text x='16' y='23' font-size='20' font-family='Georgia,serif' fill='%23f4f0e2' text-anchor='middle'>Q</text></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&family=Hanken+Grotesk:wght@400;500;600&family=DM+Mono:wght@400;500&display=swap">
+  <link rel="stylesheet" href="/static/atelier.css">
+  <link rel="stylesheet" href="/static/mise-en-page.css">
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem("qandi-theme");
+        document.documentElement.dataset.theme = t === "sombre" ? "sombre" : "clair";
+      } catch (e) { /* navigation privee : on reste en clair */ }
+    })();
+  </script>
+</head>
+<body>
+
+{#
+  PAS DE base.html, POUR LA MEME RAISON QUE L'ECRAN DE CONNEXION. La coquille
+  porte les quatre onglets et le compteur de candidatures ; ici le tableau de
+  bord n'est pas encore atteignable, et un onglet qui renvoie a cette page-ci
+  n'est pas un onglet, c'est une impasse. Memes jetons, memes primitives, meme
+  logotype — c'est la navigation qui n'a pas lieu d'etre.
+#}
+<style>
+  .parcours { min-height: 100vh; display: grid; grid-template-rows: auto 1fr;
+              background: var(--papier); }
+  .parcours__entete { height: 70px; display: flex; align-items: center;
+                      justify-content: space-between; padding: 0 36px; }
+  .parcours__qui { display: flex; align-items: center; gap: 12px;
+                   font-size: 13.5px; color: var(--encre-2); }
+  /* `border-box` EXPLICITE : aucune feuille du projet ne pose de reinitialisation
+     globale. Sans lui, `max-width` porte sur la BOITE DE CONTENU et les 24 px de
+     marge interieure s'ajoutent par-dessus — la colonne de grille se dimensionne
+     alors sur ce total, et la page defile horizontalement sous 620 px. Mesure :
+     606 px de contenu dans une fenetre de 566. */
+  .parcours__corps { box-sizing: border-box; width: 100%; max-width: 720px;
+                     margin: 0 auto; padding: 10px 24px 72px; min-width: 0; }
+  .parcours__corps > * { min-width: 0; }
+
+  /* --- le chemin : cinq etapes, et on voit d'ou l'on vient ---
+     Les pastilles sont dans la famille avocat, qui est celle de l'avancement.
+     Une etape franchie est pleine, l'etape en cours est cerclee, la suite est
+     creuse : la forme dit l'etat autant que la couleur. */
+  .chemin { display: flex; align-items: center; gap: 0; margin: 6px 0 30px;
+            list-style: none; padding: 0; }
+  .chemin__pas { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; }
+  .chemin__pas:last-child { flex: 0 0 auto; }
+  .chemin__rond { width: 26px; height: 26px; flex-shrink: 0; display: grid;
+                  place-items: center; border-radius: var(--r-bol);
+                  background: var(--creux); border: 2px solid var(--filet);
+                  font: 500 12px var(--mono); color: var(--encre-2); }
+  .chemin__mot { font-size: 13px; color: var(--encre-2); white-space: nowrap;
+                 overflow: hidden; text-overflow: ellipsis; }
+  .chemin__trait { flex: 1; height: 2px; min-width: 12px; background: var(--filet);
+                   border-radius: 2px; }
+  .chemin__pas[data-etat="faite"] .chemin__rond { background: var(--avocat-fonce);
+                   border-color: var(--avocat-fonce); color: var(--papier); }
+  .chemin__pas[data-etat="faite"] .chemin__trait { background: var(--avocat-mi); }
+  .chemin__pas[data-etat="ici"] .chemin__rond { background: var(--avocat-pale);
+                   border-color: var(--avocat-fonce); color: var(--encre); }
+  .chemin__pas[data-etat="ici"] .chemin__mot { color: var(--encre); font-weight: 500; }
+
+  .volet { display: none; }
+  .volet[data-ouvert="oui"] { display: block; }
+
+  .parcours h1 { font: 400 var(--t-2xl)/1.16 var(--serif); margin: 0; }
+  .parcours__mot { margin: 6px 0 0; font-size: 14.5px; line-height: 1.65;
+                   color: var(--encre-2); }
+  .parcours__pied { display: flex; align-items: center; justify-content: space-between;
+                    gap: 14px; margin-top: 24px; flex-wrap: wrap; }
+  .parcours__sauter { background: none; border: 0; cursor: pointer; padding: 0;
+                      font: 400 14px var(--sans); color: var(--encre-2);
+                      text-decoration: underline; text-underline-offset: 3px; }
+  .parcours__sauter:hover { color: var(--encre); }
+
+  /* --- les champs, en deux colonnes quand la place le permet --- */
+  .grille { display: grid; grid-template-columns: 1fr 1fr; gap: 16px 18px; }
+  .grille > .pleine { grid-column: 1 / -1; }
+  .etiquette { display: block; font-size: 13.5px; margin: 0 0 7px; }
+  .aide { margin: 6px 0 0; font-size: 12.5px; line-height: 1.5; color: var(--encre-2); }
+
+  /* --- le depot --- */
+  .depot { display: flex; flex-direction: column; align-items: center; gap: 14px;
+           padding: 32px 24px; background: var(--creux);
+           border-radius: var(--r-carte); text-align: center; }
+  .depot__mot { margin: 0; font-size: 14.5px; color: var(--encre-2); max-width: 40ch;
+                line-height: 1.6; }
+  .depot__nom { font: 400 13.5px var(--mono); }
+
+  /* --- ce qu'on a lu : la citation en face de chaque element --- */
+  .lu { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0;
+        list-style: none; }
+  .lu__ligne { padding: 14px 16px; background: var(--creux); }
+  .lu__ligne:first-child { border-radius: var(--r-carte) var(--r-carte) 0 0; }
+  .lu__ligne:last-child { border-radius: 0 0 var(--r-carte) var(--r-carte); }
+  .lu__quoi { font-size: 14.5px; }
+  .lu__ou { display: block; margin-top: 4px; font-size: 12.5px; color: var(--encre-2); }
+  /* `overflow-wrap: anywhere` : une citation vient telle quelle du document, et
+     certains PDF rendent des suites sans espace. Sans coupure autorisee, la
+     ligne pousse le panneau au-dela de l'ecran. */
+  .lu__cite { display: block; margin-top: 7px; padding-left: 12px;
+              border-left: 2px solid var(--avocat-mi); overflow-wrap: anywhere;
+              font: italic 13px/1.5 var(--serif); color: var(--encre-2); }
+
+  /* --- la discussion --- */
+  .echange { display: flex; flex-direction: column; gap: 18px; }
+  .demande { padding: 18px 20px; background: var(--turquoise-pale);
+             border-radius: var(--r-carte); }
+  .demande__texte { margin: 0; font: 400 var(--t-md)/1.5 var(--serif); }
+  .demande__pourquoi { margin: 8px 0 0; font-size: 13px; line-height: 1.55;
+                       color: var(--encre-2); }
+  .demande__exemple { margin: 10px 0 0; font-size: 12.5px; line-height: 1.55;
+                      color: var(--encre-2); }
+  /* `width: 100%` + marge interieure sans `border-box` deborde de 30 px :
+     meme piege que .parcours__corps, et il n'y a pas de reinitialisation
+     globale dans le projet. */
+  .demande textarea { box-sizing: border-box; width: 100%; margin-top: 14px; min-height: 96px; padding: 13px 15px;
+                      background: var(--carte); border: 1.5px solid var(--bord);
+                      border-radius: var(--r-carte); resize: vertical;
+                      font: 400 14.5px/1.6 var(--sans); color: var(--encre); }
+  .demande textarea:focus-visible { outline: 2.5px solid var(--encre); outline-offset: 2px; }
+  .demande__actions { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
+  .repondue { padding: 14px 16px; background: var(--creux); border-radius: var(--r-carte); }
+  .repondue__q { margin: 0; font-size: 13.5px; color: var(--encre-2); }
+  .repondue__r { margin: 6px 0 0; font-size: 14.5px; line-height: 1.55; }
+
+  /* --- ce que le versement a refuse : terre, c'est une limite --- */
+  .refus { margin-top: 16px; padding: 15px 17px; background: var(--terre-pale);
+           border-radius: var(--r-carte); }
+  .refus p { margin: 0 0 8px; font-size: 14px; }
+  .refus ul { margin: 0; padding-left: 20px; font-size: 13.5px; line-height: 1.6;
+              color: var(--encre-2); }
+
+  .attente { display: flex; align-items: center; gap: 12px; font-size: 14px;
+             color: var(--encre-2); }
+  .attente__point { width: 9px; height: 9px; border-radius: var(--r-bol);
+                    background: var(--moutarde); flex-shrink: 0; }
+
+  .souci { margin: 0 0 18px; padding: 14px 17px; background: var(--terre-pale);
+           border-radius: var(--r-carte); font-size: 14px; line-height: 1.55; }
+  .souci[hidden] { display: none; }
+
+  .hors-vue { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+              overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+  @media (max-width: 620px) {
+    .parcours__entete { padding: 0 20px; }
+    .parcours__corps { padding: 6px 20px 56px; }
+    .grille { grid-template-columns: 1fr; }
+    .chemin__mot { display: none; }
+  }
+</style>
+
+<div class="parcours">
+  <header class="parcours__entete">
+    <div class="marque">Qand<span>i</span></div>
+    <div class="parcours__qui">
+      <span>{{ moi.courriel }}</span>
+      <form method="post" action="/sortir" style="margin:0">
+        <button type="submit" class="btn btn--contour compte-actuel__sortir">Sortir</button>
+      </form>
+    </div>
+  </header>
+
+  <main class="parcours__corps" id="parcours"
+        data-etape="{{ etat.etape }}" data-visite="{{ 'oui' if etat.visite_faite else 'non' }}">
+
+    <ol class="chemin" aria-label="Progression">
+      {% for e in etapes if e != 'fini' %}
+        <li class="chemin__pas" data-pas="{{ e }}"
+            data-etat="{% if loop.index0 < etat.indice %}faite{% elif loop.index0 == etat.indice %}ici{% else %}reste{% endif %}">
+          <span class="chemin__rond" aria-hidden="true">{{ loop.index }}</span>
+          <span class="chemin__mot">{{ etiquettes[e] }}</span>
+          {% if not loop.last %}<span class="chemin__trait"></span>{% endif %}
+        </li>
+      {% endfor %}
+    </ol>
+
+    <p class="souci" id="souci" role="alert" hidden></p>
+
+    <!-- 1. Qui tu es ---------------------------------------------------- -->
+    <section class="volet" data-volet="identite" aria-labelledby="t-identite">
+      <div class="panneau">
+        <div class="bandeau bandeau--avocat">
+          <h1 id="t-identite">Qui tu es</h1>
+          <p class="parcours__mot">Ce qui s’imprime en haut de chaque CV. Rien de plus
+             pour l’instant&nbsp;: le reste, on le lira dans ton CV.</p>
+        </div>
+        <div class="panneau__corps">
+          <div class="grille">
+            <div class="pleine">
+              <label class="etiquette" for="nom">Nom et prénom</label>
+              <span class="champ"><input id="nom" autocomplete="name"
+                     value="{{ etat.profil.nom or '' }}" placeholder="Camille Durand"></span>
+            </div>
+            <div class="pleine">
+              <label class="etiquette" for="titre">Ce que tu cherches, en une ligne</label>
+              <span class="champ"><input id="titre"
+                     value="{{ etat.profil.titre or '' }}"
+                     placeholder="Alternance data & IA, septembre 2026"></span>
+              <p class="aide">Pas ton titre actuel&nbsp;: celui que tu vises. C’est lui qui
+                 sert d’accroche quand l’offre ne dit rien de précis.</p>
+            </div>
+            <div>
+              <label class="etiquette" for="localisation">Où tu es</label>
+              <span class="champ"><input id="localisation"
+                     value="{{ etat.profil.localisation or '' }}" placeholder="Paris, France"></span>
+            </div>
+            <div>
+              <label class="etiquette" for="telephone">Téléphone</label>
+              <span class="champ"><input id="telephone" type="tel" autocomplete="tel"
+                     value="{{ etat.profil.telephone or '' }}" placeholder="+33 6 12 34 56 78"></span>
+            </div>
+            <div class="pleine">
+              <label class="etiquette" for="courriel">Adresse à mettre sur le CV</label>
+              <span class="champ"><input id="courriel" type="email" autocomplete="email"
+                     value="{{ etat.profil.courriel or moi.courriel }}"></span>
+            </div>
+            <div class="pleine">
+              <label class="etiquette" for="liens">Liens, un par ligne</label>
+              <span class="champ"><input id="liens"
+                     value="{{ (etat.profil.liens or []) | join(' ') }}"
+                     placeholder="linkedin.com/in/… github.com/…"></span>
+              <p class="aide">LinkedIn et GitHub sont reconnus automatiquement.
+                 Sépare-les par un espace.</p>
+            </div>
+          </div>
+          <div class="parcours__pied">
+            <span></span>
+            <button type="button" class="btn btn--plein" data-agir="identite">Continuer</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. Ton CV -------------------------------------------------------- -->
+    <section class="volet" data-volet="cv" aria-labelledby="t-cv">
+      <div class="panneau">
+        <div class="bandeau">
+          <h1 id="t-cv">Ton CV</h1>
+          <p class="parcours__mot">On le lit pour en tirer tes expériences, tes projets et
+             tes chiffres. <strong>Rien n’entre dans ton profil sans que tu l’aies vu</strong>&nbsp;:
+             l’écran suivant te montre chaque élément avec la phrase du CV d’où il sort.</p>
+        </div>
+        <div class="panneau__corps">
+          <div class="depot" id="zone-depot">
+            <p class="depot__mot">PDF, DOCX ou TXT. Un scan sans couche texte ne se lit
+               pas&nbsp;: réenregistre-le depuis le document d’origine.</p>
+            <input id="cv-fichier" type="file" accept=".pdf,.docx,.txt,.md" class="hors-vue">
+            <button type="button" class="btn btn--plein" data-agir="choisir">Choisir un fichier</button>
+            <span class="depot__nom" id="cv-nom"></span>
+          </div>
+          <div class="attente" id="cv-attente" hidden>
+            <span class="attente__point"></span>
+            <span id="cv-etape">lecture en cours…</span>
+          </div>
+          <div class="parcours__pied">
+            <button type="button" class="parcours__sauter" data-agir="sauter-cv">
+              Je n’ai pas de CV sous la main
+            </button>
+            <button type="button" class="btn btn--plein" data-agir="deposer" disabled>Lire mon CV</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. Ce qu'on a lu ------------------------------------------------- -->
+    <section class="volet" data-volet="relecture" aria-labelledby="t-relecture">
+      <div class="panneau">
+        <div class="bandeau bandeau--avocat">
+          <h1 id="t-relecture">Ce qu’on a lu</h1>
+          <p class="parcours__mot">Chaque ligne porte la phrase de ton CV d’où elle
+             vient. C’est ce qui empêche d’inventer&nbsp;: ce qui n’a pas de citation
+             ne rentre pas.</p>
+        </div>
+        <div class="panneau__corps">
+          {% if propose.experiences or propose.projets %}
+            <ul class="lu">
+              {% for e in propose.experiences or [] %}
+                <li class="lu__ligne">
+                  <span class="lu__quoi">{{ e.intitule }} — {{ e.employeur }}</span>
+                  <span class="lu__ou">{{ e.debut }} → {{ e.fin }}{% if e.lieu %} · {{ e.lieu }}{% endif %}</span>
+                  {% if e.citation %}<span class="lu__cite">{{ e.citation }}</span>{% endif %}
+                </li>
+              {% endfor %}
+              {% for p in propose.projets or [] %}
+                <li class="lu__ligne">
+                  <span class="lu__quoi">{{ p.nom }}</span>
+                  <span class="lu__ou">{{ p.quoi }}</span>
+                  {% if p.citation %}<span class="lu__cite">{{ p.citation }}</span>{% endif %}
+                </li>
+              {% endfor %}
+            </ul>
+          {% else %}
+            <p class="parcours__mot" style="margin-top:0">Rien n’a encore été lu.
+               Reviens à l’étape précédente pour déposer un CV.</p>
+          {% endif %}
+
+          {% if non_etaye %}
+            <div class="refus">
+              <p><strong>{{ non_etaye | length }} élément(s) n’ont pas pu être retrouvés</strong>
+                 mot pour mot dans le document. Ils ne rejoindront pas ton profil.</p>
+              <ul>{% for x in non_etaye[:6] %}<li>{{ x }}</li>{% endfor %}</ul>
+            </div>
+          {% endif %}
+
+          <div class="parcours__pied">
+            <button type="button" class="parcours__sauter" data-agir="retour-cv">
+              Déposer un autre CV
+            </button>
+            <button type="button" class="btn btn--plein" data-agir="accepter">
+              C’est juste, continuer
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. La discussion ------------------------------------------------- -->
+    <section class="volet" data-volet="discussion" aria-labelledby="t-discussion">
+      <div class="panneau">
+        <div class="bandeau bandeau--turquoise">
+          <h1 id="t-discussion">Ce que ton CV ne dit pas</h1>
+          <p class="parcours__mot">Un CV dit «&nbsp;Data Analyst chez X, 2023-2024&nbsp;».
+             Il ne dit pas ce que tu as construit, ni ce que ça a changé. C’est
+             exactement ce qui manque pour juger si une offre te va.</p>
+        </div>
+        <div class="panneau__corps">
+          <div class="echange" id="echange">
+            {% for q in questions %}
+              <div class="demande" data-question="{{ q.id }}">
+                <p class="demande__texte">{{ q.texte }}</p>
+                <textarea rows="4" aria-label="Ta réponse"></textarea>
+                <div class="demande__actions">
+                  <button type="button" class="btn btn--plein" data-agir="repondre">Répondre</button>
+                  <button type="button" class="parcours__sauter" data-agir="passer">
+                    Je ne sais pas
+                  </button>
+                </div>
+              </div>
+            {% endfor %}
+          </div>
+
+          <div class="attente" id="q-attente" hidden>
+            <span class="attente__point"></span>
+            <span id="q-etape">préparation des questions…</span>
+          </div>
+
+          <div id="verse"></div>
+
+          <div class="parcours__pied">
+            <button type="button" class="parcours__sauter" data-agir="sauter-discussion">
+              Passer cette étape
+            </button>
+            <span style="display:flex;gap:10px">
+              <button type="button" class="btn btn--contour" data-agir="plus-de-questions">
+                D’autres questions
+              </button>
+              <button type="button" class="btn btn--plein" data-agir="finir-discussion">
+                J’ai fini
+              </button>
+            </span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5. Où tu veux aller ---------------------------------------------- -->
+    <section class="volet" data-volet="cible" aria-labelledby="t-cible">
+      <div class="panneau">
+        <div class="bandeau bandeau--moutarde">
+          <h1 id="t-cible">Où tu veux aller</h1>
+          <p class="parcours__mot">Chaque offre reçoit deux notes&nbsp;: l’adéquation avec
+             ton profil <em>aujourd’hui</em>, et ce qu’elle t’apporte pour <em>après</em>.
+             La seconde n’a de sens que si tu dis vers quoi.</p>
+        </div>
+        <div class="panneau__corps">
+          <div class="grille">
+            <div class="pleine">
+              <label class="etiquette" for="role">Le poste que tu vises</label>
+              <span class="champ"><input id="role" value="{{ cible.role }}"
+                     placeholder="Forward Deployed Engineer"></span>
+              <p class="aide">Pas forcément atteignable tout de suite. C’est la direction,
+                 pas la prochaine étape.</p>
+            </div>
+            <div>
+              <label class="etiquette" for="horizon">À quelle échéance</label>
+              <span class="champ"><input id="horizon" value="{{ cible.horizon }}"
+                     placeholder="deux ans"></span>
+            </div>
+            <div>
+              <label class="etiquette" for="lieu">Où tu cherches</label>
+              <span class="champ"><input id="lieu"
+                     value="{{ etat.profil.localisation or '' }}" placeholder="Île-de-France"></span>
+            </div>
+            <div class="pleine">
+              <label class="etiquette" for="titres">Les intitulés que tu vises, séparés par des virgules</label>
+              <span class="champ"><input id="titres"
+                     placeholder="data analyst, analyste IA, business analyst"></span>
+              <p class="aide">Ce sont eux qui deviennent les requêtes de la veille. Trois ou
+                 quatre suffisent&nbsp;; au-delà, les résultats se diluent.</p>
+            </div>
+          </div>
+
+          <div class="parcours__pied">
+            <button type="button" class="parcours__sauter" data-agir="sauter-cible">
+              Utiliser les critères par défaut
+            </button>
+            <button type="button" class="btn btn--plein" data-agir="cible">Terminer</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 6. Prêt ---------------------------------------------------------- -->
+    <section class="volet" data-volet="fini" aria-labelledby="t-fini">
+      <div class="panneau">
+        <div class="bandeau bandeau--avocat">
+          <h1 id="t-fini">C’est prêt</h1>
+          <p class="parcours__mot">Ton profil existe. Tu peux te tromper, revenir,
+             compléter&nbsp;: tout se reprend depuis Réglages.</p>
+        </div>
+        <div class="panneau__corps">
+          <p class="parcours__mot" style="margin-top:0">
+            La prochaine étape naturelle&nbsp;: lancer une veille depuis <strong>Trouver</strong>,
+            ou coller une offre que tu as déjà repérée. Le premier CV prend
+            une à six minutes selon la longueur de l’annonce.
+          </p>
+          <div class="parcours__pied">
+            <span></span>
+            <a class="btn btn--plein" href="/accueil?visite=1">Ouvrir le tableau de bord</a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+</div>
+
+<div class="retours" id="retours" role="status" aria-live="polite"></div>
+
+<script src="/static/bienvenue.js"></script>
+<script>
+  (function () {
+    var b = document.getElementById("theme");
+    if (!b) return;
+    b.addEventListener("click", function () {
+      var r = document.documentElement;
+      var suivant = r.dataset.theme === "sombre" ? "clair" : "sombre";
+      r.dataset.theme = suivant;
+      try { localStorage.setItem("qandi-theme", suivant); } catch (e) { /* rien */ }
+    });
+  })();
+</script>
+</body>
+</html>

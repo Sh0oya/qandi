@@ -27,6 +27,11 @@ POSEES_AILLEURS = {
     "carte--posee", "carte--vol", "carte--fantome", "colonne--visee",
     "surgit", "retour", "retour--echec", "retour__point", "panne", "panne__point",
     "menu__panneau", "indetermine",
+    # La visite guidee et le parcours de bienvenue construisent leurs blocs en
+    # JavaScript : leurs classes sont dans la feuille, jamais dans un class=.
+    "visite", "visite__voile", "visite__haut", "visite__compte", "visite__croix",
+    "visite__titre", "visite__mot", "visite__bas", "visite__passer", "visite__cible",
+    "repondue", "repondue__q", "repondue__r",
 }
 
 

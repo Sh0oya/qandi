@@ -195,13 +195,13 @@ def cmd_run(args) -> int:
 
 
 def _exiger_le_profil(config) -> None:
-    """A appeler DANS le contexte du locataire : le chemin depend de lui."""
-    from cvgen.app import espace
+    """A appeler DANS le contexte du locataire : le profil depend de lui."""
+    from cvgen.app import profile as _profil
 
-    if not espace.profil_json().exists():
+    if not _profil.profil_pret():
         raise SystemExit(
-            f"profil absent : {espace.profil_json()} — "
-            "depose ton CV depuis Reglages, ou pose ton JSON de profil ici.")
+            "profil vide pour ce compte — depose ton CV depuis Reglages, "
+            "ou importe un JSON avec supabase/reprise_profil.py.")
 
 
 def _warn_if_incomplete(config) -> None:
@@ -282,7 +282,6 @@ def cmd_doctor(args) -> int:
     from cvgen.app import espace
 
     with _dans_le_compte(args):
-        from cvgen.settings import CORPUS_TXT
         from cvgen.app import profile as sources
 
         config = load_config()
@@ -292,10 +291,16 @@ def cmd_doctor(args) -> int:
             lines.append(f"  [{'ok ' if ok else 'KO '}] {label}{(' : ' + detail) if detail else ''}")
 
         lines.append(f"racine : {ROOT}")
-        check("profil du compte", espace.profil_json().exists(), str(espace.profil_json()))
-        check("corpus profile/corpus.txt", CORPUS_TXT.exists(), sources.corpus_status())
+        profil_ok = sources.profil_pret()
+        check("profil du compte", profil_ok,
+              "en base" if profil_ok else "vide, depose ton CV depuis Reglages")
+        # `CORPUS_TXT` etait encore nomme ici : la constante avait disparu de
+        # settings.py, et `doctor` levait donc NameError avant meme d'afficher
+        # sa premiere ligne. Un diagnostic qui ne demarre pas est pire qu'absent.
+        corpus = sources.load_corpus()
+        check("corpus", bool(corpus), sources.corpus_status())
         pdfs = sources.sources_present()
-        check("documents sources", bool(pdfs), f"{len(pdfs)} PDF dans profile/sources")
+        check("documents sources", bool(pdfs), f"{len(pdfs)} PDF dans l'espace du compte")
 
         if config.engine == "cli":
             from cvgen.adapters.llm import ping

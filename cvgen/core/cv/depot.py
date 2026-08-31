@@ -12,6 +12,8 @@ existe precisement comme antidote aux chiffres inventes.
 """
 from __future__ import annotations
 
+from cvgen.core.text import pour_comparer
+
 from typing import Any
 
 _STR = {"type": "string"}
@@ -117,17 +119,18 @@ def verifier(propose: dict, texte_source: str) -> list[str]:
     qu'elle est vraie. C'est ici que ca se joue, et ca se joue en Python parce
     qu'aucun prompt ne remplace une recherche de sous-chaine.
 
-    On compare sur les caracteres alphanumeriques seuls : une extraction de PDF
-    change les espaces, les tirets et les guillemets sans changer le texte.
+    `pour_comparer` reduit les deux cotes a leurs alphanumeriques sans accent :
+    une extraction de PDF change les espaces, les tirets, les guillemets et
+    parfois les accents, sans changer le texte.
     """
     if not isinstance(propose, dict):
         raise DepotInvalide("la proposition n'est pas un objet")
 
-    fondu = _reduire(texte_source)
+    fondu = pour_comparer(texte_source)
     orphelines: list[str] = []
 
     def controler(ou: str, element: dict) -> None:
-        citation = _reduire(str(element.get("citation") or ""))
+        citation = pour_comparer(str(element.get("citation") or ""))
         # Une citation trop courte matcherait n'importe quoi : elle ne prouve rien.
         if len(citation) < 12 or citation not in fondu:
             orphelines.append(f"{ou} : « {str(element.get('citation') or '')[:70]} »")
@@ -143,6 +146,3 @@ def verifier(propose: dict, texte_source: str) -> list[str]:
 
     return orphelines
 
-
-def _reduire(texte: str) -> str:
-    return "".join(c for c in (texte or "").lower() if c.isalnum())

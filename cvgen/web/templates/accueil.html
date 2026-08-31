@@ -362,3 +362,8 @@
   </div>
 </div>
 {% endblock %}
+
+{% block scripts %}
+{% if visite %}<div id="visite" hidden></div>
+<script src="/static/visite.js" defer></script>{% endif %}
+{% endblock %}

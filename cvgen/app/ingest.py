@@ -13,7 +13,7 @@ import zipfile
 from pathlib import Path
 
 from cvgen.app import espace
-from cvgen.core.text import clean_scrape
+from cvgen.core.text import deserrer, clean_scrape
 
 MAX_CHARS_PER_DOC = 9000
 MAX_CORPUS_CHARS = 120000
@@ -56,6 +56,12 @@ def _from_texte(path: Path) -> str:
 def extract(path: Path) -> tuple[str, str | None]:
     """Rend (texte, erreur). L'un des deux est toujours vide.
 
+    LE TEXTE EST DESERRE AVANT D'ETRE RENDU. Certains PDF encodent le crenage
+    comme de l'espacement de caracteres : l'extraction rend alors une lettre par
+    « mot ». Mesure sur un CV reel du depot : 52,4 % d'espaces. Le corpus pese
+    66 % de l'entree d'une generation — le laisser dans cet etat double sa
+    facture, pour un texte qu'un humain ne saurait meme pas relire.
+
     ON REGARDE LE SUFFIXE AVANT D'ESSAYER. Un .docx est un ZIP : il passait
     `zipfile.is_zipfile`, tombait dans `_from_zip` qui ne lit que .txt et .md, et
     rendait une chaine vide. L'echec etait doublement muet — et quand un message
@@ -66,7 +72,7 @@ def extract(path: Path) -> tuple[str, str | None]:
 
     if suffixe == ".docx":
         try:
-            texte = _from_docx(path)
+            texte = deserrer(_from_docx(path))
             if texte.strip():
                 return texte, None
             return "", f"{path.name} : document Word vide"
@@ -75,7 +81,7 @@ def extract(path: Path) -> tuple[str, str | None]:
 
     if suffixe in (".txt", ".md"):
         try:
-            texte = _from_texte(path)
+            texte = deserrer(_from_texte(path))
             if texte.strip():
                 return texte, None
             return "", f"{path.name} : fichier vide"
@@ -89,7 +95,7 @@ def extract(path: Path) -> tuple[str, str | None]:
                     "Reenregistre-le en .docx ou en PDF.")
 
     try:
-        text = _from_pdf(path)
+        text = deserrer(_from_pdf(path))
         if text.strip():
             return text, None
     except Exception as exc:  # noqa: BLE001 - on veut le message, quel qu'il soit
@@ -99,7 +105,7 @@ def extract(path: Path) -> tuple[str, str | None]:
 
     if zipfile.is_zipfile(path):
         try:
-            text = _from_zip(path)
+            text = deserrer(_from_zip(path))
             if text.strip():
                 return text, None
         except Exception as exc:  # noqa: BLE001
@@ -163,6 +169,14 @@ def build(verbose: bool = True) -> dict:
         corpus = corpus[:MAX_CORPUS_CHARS] + "\n[...corpus tronque...]"
         truncated = True
 
+    # LE CORPUS PART EN BASE, ET UNE COPIE RESTE SUR LE DISQUE. La base est la
+    # source : c'est elle que `profile.load_corpus()` lit, et elle seule qui
+    # survit a un changement de machine. Le fichier reste parce qu'il est le
+    # seul format qu'on puisse ouvrir et relire a la main quand une extraction
+    # donne un resultat surprenant — et parce qu'il ne coute rien.
+    from cvgen.app import profile as _profil
+
+    _profil.enregistrer({"corpus": corpus})
     espace.corpus_txt().parent.mkdir(parents=True, exist_ok=True)
     espace.corpus_txt().write_text(corpus, encoding="utf-8")
 

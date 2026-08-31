@@ -47,6 +47,11 @@ class Socle(unittest.TestCase):
 
         self.alice = self.comptes.inscrire("alice@exemple.test", "motdepasse-alice")
         self.bob = self.comptes.inscrire("bob@exemple.test", "motdepasse-bob")
+        # Les deux ont deja fait leur premiere connexion. Sans ca, chaque ecran
+        # renverrait vers /bienvenue — ce qui est le comportement voulu, et fait
+        # l'objet de sa propre classe de tests plus bas.
+        for compte in (self.alice, self.bob):
+            self._profil_fini(compte)
 
         self.client = TestClient(web.app)
         self.client.cookies.set(web.COOKIE, self.alice.id)
@@ -76,6 +81,19 @@ class Socle(unittest.TestCase):
         travail.brancher(self._vrais_comptes)
         self.espace.DONNEES = self._vraies_donnees
         self._tmp.cleanup()
+
+    def _profil_fini(self, compte, **champs):
+        for ligne in self.base.tables["profil"]:
+            if ligne["utilisateur"] == compte.utilisateur:
+                ligne.update({"etape_bienvenue": "fini",
+                              "bienvenue_finie_le": "2026-08-31T00:00:00+00:00",
+                              "nom": compte.courriel.split("@")[0].title(),
+                              "contenu": {"profile": {"nom": "Fixture"}},
+                              "cible": {"role": "Cible", "horizon": "deux ans",
+                                        "criteres": [], "plafond": 100},
+                              **champs})
+                return ligne
+        raise AssertionError("aucune ligne de profil pour ce compte")
 
     def _poser(self, utilisateur, lignes):
         creees = []
@@ -286,6 +304,36 @@ class Isolation(Socle):
         self.assertIsNone(vu["actif"])
         self.assertTrue(vu["occupee"], "B doit savoir qu'il attend")
         self.assertNotIn("Alice", str(vu))
+
+    def test_deposer_un_cv_le_met_en_file_pour_son_proprietaire(self):
+        """CE TEST N'EXISTAIT PAS, ET LA ROUTE ETAIT CASSEE. `File.deposer` a
+        gagne un troisieme parametre — le proprietaire — mais le correctif avait
+        ete applique par un heredoc qui a mange les echappements : `str.replace`
+        n'a rien trouve, n'a rien dit, et la signature est restee a deux
+        arguments. Les 197 tests passaient ; le depot rendait 500.
+
+        Une route sans test est une route dont on apprend l'etat en production."""
+        travail = self._file_vierge()
+        r = self.client.post(
+            "/api/profil/deposer",
+            files={"fichier": ("cv.txt",
+                               ("Camille Durand — " + "expérience " * 60).encode(),
+                               "text/plain")})
+        self.assertEqual(r.status_code, 200, r.text)
+        attente = travail.instantane(self.alice.utilisateur)["attente"]
+        self.assertEqual([a["libelle"] for a in attente], ["cv.txt"])
+        self.assertEqual(travail.instantane(self.bob.utilisateur)["attente"], [])
+
+    def test_un_format_illisible_est_refuse_avant_la_file(self):
+        r = self.client.post("/api/profil/deposer",
+                             files={"fichier": ("cv.doc", b"peu importe", "application/msword")})
+        self.assertEqual(r.status_code, 422)
+        self.assertIn("doc", r.json()["detail"])
+
+    def test_un_fichier_vide_est_refuse(self):
+        r = self.client.post("/api/profil/deposer",
+                             files={"fichier": ("cv.txt", b"", "text/plain")})
+        self.assertEqual(r.status_code, 422)
 
     def test_un_travail_sans_locataire_est_refuse(self):
         """Pas de valeur par defaut : un oubli plante a la mise en file, il ne
@@ -514,6 +562,157 @@ class CleExtension(Socle):
 
         self.addCleanup(rendre)
         return travail
+
+
+class Bienvenue(Socle):
+    """La premiere connexion : ce qui est bloque, et ce qui ne l'est pas."""
+
+    def setUp(self):
+        super().setUp()
+        # Un troisieme compte, tout neuf : il n'a rien fait.
+        self.neuf = self.comptes.inscrire("neuf@exemple.test", "motdepasse-neuf")
+        self.vierge = self.client.__class__(self.web.app)
+        self.vierge.cookies.set(self.web.COOKIE, self.neuf.id)
+
+    def test_un_compte_neuf_est_envoye_au_parcours(self):
+        """Un tableau de bord sans profil ne montre rien, ne genere rien, et
+        n'explique pas pourquoi : « Trouver » rend une liste vide qui ressemble
+        a « aucune offre ne correspond »."""
+        for chemin in ("/accueil", "/trouver", "/suivre"):
+            with self.subTest(ecran=chemin):
+                r = self.vierge.get(chemin, headers={"accept": "text/html"},
+                                    follow_redirects=False)
+                self.assertEqual(r.status_code, 303)
+                self.assertEqual(r.headers["location"], "/bienvenue")
+
+    def test_reglages_et_profil_restent_atteignables(self):
+        """Ce sont les deux ecrans qui servent justement a completer un profil
+        incomplet : les fermer enfermerait la personne dehors."""
+        for chemin in ("/reglages", "/profil", "/bienvenue"):
+            with self.subTest(ecran=chemin):
+                self.assertEqual(self.vierge.get(chemin).status_code, 200, chemin)
+
+    def test_un_client_json_recoit_un_code_et_pas_une_page(self):
+        """Le detour s'exprime en 303 pour un navigateur et en 409 pour du code.
+        Une extension qui suivrait la redirection recevrait du HTML la ou elle
+        attend du JSON, et echouerait sur une erreur d'analyse."""
+        r = self.vierge.get("/suivre", headers={"accept": "application/json"},
+                            follow_redirects=False)
+        self.assertEqual(r.status_code, 409)
+        self.assertTrue(r.json().get("bienvenue"))
+
+    def test_les_compteurs_repondent_meme_avant_le_parcours(self):
+        """`/api/etat` n'est pas garde : il rend des zeros, ce qui est vrai. Le
+        garder ferait echouer l'en-tete de la page de bienvenue elle-meme."""
+        r = self.vierge.get("/api/etat")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json()["comptes"]["total"], 0)
+
+    def test_qui_a_fini_ne_repasse_pas_par_la(self):
+        self.assertEqual(self.client.get("/suivre").status_code, 200)
+        r = self.client.get("/accueil", follow_redirects=False)
+        self.assertEqual(r.status_code, 200)
+
+    # -------------------------------------------------------- les etapes
+
+    def test_l_identite_ouvre_l_etape_suivante(self):
+        r = self.vierge.post("/api/bienvenue/identite", json={
+            "nom": "Camille Durand", "titre": "Alternance data",
+            "localisation": "Paris", "courriel": "camille@exemple.test",
+            "liens": ["https://linkedin.com/in/camille", "https://github.com/camille"]})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.json()["etape"], "cv")
+
+        profil = [p for p in self.base.tables["profil"]
+                  if p["utilisateur"] == self.neuf.utilisateur][0]
+        self.assertEqual(profil["nom"], "Camille Durand")
+        # Le lien est reconnu par son domaine, pas par l'ordre de saisie.
+        self.assertEqual(profil["contenu"]["profile"]["linkedin"],
+                         "https://linkedin.com/in/camille")
+        self.assertEqual(profil["contenu"]["profile"]["github"],
+                         "https://github.com/camille")
+
+    def test_sans_nom_le_parcours_refuse(self):
+        """C'est le seul champ dont l'absence rend le CV impossible."""
+        r = self.vierge.post("/api/bienvenue/identite", json={"nom": "  "})
+        self.assertEqual(r.status_code, 422)
+        self.assertIn("nom", r.json()["detail"])
+
+    def test_une_etape_inventee_est_refusee(self):
+        r = self.vierge.post("/api/bienvenue/etape", json={"etape": "youpi"})
+        self.assertEqual(r.status_code, 422)
+
+    def test_chaque_etape_est_sautable_jusqu_au_bout(self):
+        """« Passage oblige, chaque etape sautable » : quatre clics doivent
+        suffire a atteindre le tableau de bord."""
+        self.vierge.post("/api/bienvenue/identite", json={"nom": "Camille"})
+        self.vierge.post("/api/bienvenue/etape", json={"etape": "discussion"})
+        self.vierge.post("/api/bienvenue/etape", json={"etape": "cible"})
+        r = self.vierge.post("/api/bienvenue/cible", json={"role": "Data Engineer"})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.json()["etape"], "fini")
+        self.assertEqual(self.vierge.get("/suivre").status_code, 200)
+
+    def test_la_cible_sans_role_est_refusee(self):
+        r = self.vierge.post("/api/bienvenue/cible", json={"role": ""})
+        self.assertEqual(r.status_code, 422)
+
+    def test_la_cible_ecrite_totalise_cent(self):
+        """Sans ca, un 70 chez l'un ne vaut pas un 70 chez l'autre, et le
+        classement des offres ne veut plus rien dire."""
+        self.vierge.post("/api/bienvenue/cible",
+                         json={"role": "Forward Deployed Engineer",
+                               "titres": ["data analyst", "analyste IA"],
+                               "lieu": "Île-de-France"})
+        profil = [p for p in self.base.tables["profil"]
+                  if p["utilisateur"] == self.neuf.utilisateur][0]
+        cible = profil["cible"]
+        self.assertEqual(cible["role"], "Forward Deployed Engineer")
+        self.assertEqual(sum(c["poids"] for c in cible["criteres"]), 100)
+        # Les intitules vises deviennent les requetes de la veille.
+        self.assertEqual(profil["contenu"]["veille"]["titres_recherches"],
+                         ["data analyst", "analyste IA"])
+
+    # ---------------------------------------------------- les questions
+
+    def test_repondre_a_la_question_d_un_autre_ne_fait_rien(self):
+        from cvgen.app import bienvenue, espace
+
+        with espace.sous(self.alice.utilisateur, self.comptes.client(self.alice)):
+            bienvenue.ouvrir_questions(["Raconte une mission chez Marbre."], "essai")
+        sienne = self.base.tables["question"][0]["id"]
+
+        r = self.vierge.post("/api/bienvenue/repondre",
+                             json={"id": sienne, "texte": "je réponds à la place"})
+        self.assertEqual(r.status_code, 422)
+        self.assertIsNone(self.base.tables["question"][0].get("reponse"))
+
+    def test_je_ne_sais_pas_ferme_la_question_sans_mentir(self):
+        """Sans ce geste, une question sans reponse revient a chaque tour, et la
+        seule facon d'avancer est d'inventer quelque chose."""
+        from cvgen.app import bienvenue, espace
+
+        with espace.sous(self.neuf.utilisateur, self.comptes.client(self.neuf)):
+            bienvenue.ouvrir_questions(["Quelle a été ta plus grosse mission ?"], "essai")
+            ouvertes = bienvenue.questions_ouvertes()
+            self.assertEqual(len(ouvertes), 1)
+
+            r = self.vierge.post("/api/bienvenue/repondre",
+                                 json={"id": ouvertes[0]["id"], "texte": "  "})
+            self.assertEqual(r.status_code, 200)
+            self.assertEqual(bienvenue.questions_ouvertes(), [])
+
+    def test_la_visite_se_declenche_a_la_premiere_arrivee(self):
+        """C'est le seul ecran d'ou les quatre espaces sont visibles a la fois."""
+        self.assertIn("/static/visite.js", self.client.get("/accueil").text)
+
+    def test_la_visite_ne_se_montre_qu_une_fois(self):
+        from cvgen.app import bienvenue, espace
+
+        self.assertEqual(self.client.post("/api/bienvenue/visite").status_code, 200)
+        with espace.sous(self.alice.utilisateur, self.comptes.client(self.alice)):
+            self.assertTrue(bienvenue.etat()["visite_faite"])
+        self.assertNotIn("/static/visite.js", self.client.get("/accueil").text)
 
 
 if __name__ == "__main__":

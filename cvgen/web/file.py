@@ -204,8 +204,24 @@ class File:
             finally:
                 self.jobs.task_done()
 
+    def _client_de(self, utilisateur: str):
+        """Le client de base sous lequel ce travail va s'executer.
+
+        Il vient de la SESSION de la personne, donc il porte son JWT, donc le
+        RLS s'applique jusque dans le worker. Voir `Comptes.client_vivant` pour
+        pourquoi ce n'est pas la cle de service.
+        """
+        if self.comptes is None:
+            raise SansLocataire("le worker n'est pas branche aux comptes")
+        client = self.comptes.client_vivant(utilisateur)
+        if client is None:
+            raise SansLocataire(
+                "session expiree : ouvre Qandi dans un onglet, puis relance")
+        return client
+
     def _executer(self, job: dict, config) -> None:
         libelle = job.get("titre") or job.get("url") or "offre"
+        utilisateur = str(job.get("utilisateur") or "")
         dire(f"\n[{datetime.now():%H:%M:%S}] job {job['id']} : {libelle[:90]}")
         self._demarrer(job)
 
@@ -213,9 +229,27 @@ class File:
             dire(f"  job {job['id']} | {message}")
             self._etape(message)
 
-        # UN TRAVAIL DIT CE QU'IL EST. Sans ce test, generate() etait appele sur tout
-        # ce qui sortait de la file, et un travail d'un autre type echouait en
-        # silence — range dans l'historique comme une generation ratee.
+        try:
+            client = self._client_de(utilisateur)
+        except SansLocataire as exc:
+            dire(f"  job {job['id']} | ECHEC : {exc}")
+            self._noter({"id": job["id"], "ok": False, "erreur": str(exc),
+                         "libelle": libelle[:70]}, utilisateur)
+            self._finir()
+            return
+
+        # LE CONTEXTE SE POSE ICI, ET PAS AILLEURS. `contextvars` ne traverse
+        # pas un `threading.Thread` : la valeur posee par la requete HTTP
+        # n'existe pas dans ce thread-ci. Sans ce `with`, `espace.actuel()` leve
+        # — ce qui est le bon comportement, et exactement pourquoi il leve.
+        with espace.sous(utilisateur, client):
+            espace.preparer()
+            self._travailler_un(job, config, trace, libelle, utilisateur)
+
+    def _travailler_un(self, job, config, trace, libelle, utilisateur) -> None:
+        # UN TRAVAIL DIT CE QU'IL EST. Sans ce test, generate() etait appele sur
+        # tout ce qui sortait de la file, et un travail d'un autre type echouait
+        # en silence — range dans l'historique comme une generation ratee.
         if job.get("type") == "depot":
             self._deposer(job, config, trace)
             return
@@ -223,13 +257,13 @@ class File:
         try:
             issue = generate(job.get("texte", ""), job.get("url", ""), config, trace)
             r = issue["result"]
-            dire(f"  job {job['id']} | OK {r.get('company')} — {r.get('match_score')}/100")
+            dire(f"  job {job['id']} | OK {r.get('company')} \u2014 {r.get('match_score')}/100")
             self._noter({
                 "id": job["id"], "ok": True,
                 "entreprise": r.get("company"), "intitule": r.get("job_title"),
                 "note": r.get("match_score"), "courriel": issue.get("mail"),
             }, utilisateur)
-        except Exception as exc:  # noqa: BLE001 — on remonte le message, pas la charge
+        except Exception as exc:  # noqa: BLE001 - on remonte le message, pas la charge
             # La premiere ligne porte le motif : c'est elle qui s'affiche.
             premiere = str(exc).splitlines()[0] if str(exc) else exc.__class__.__name__
             dire(f"  job {job['id']} | ECHEC : {premiere}")
@@ -273,17 +307,31 @@ class File:
         finally:
             self._finir()
 
-    def deposer(self, texte: str, nom: str) -> tuple[bool, str]:
-        """Met un CV en file, sauf si une generation tourne.
+    def _occupee_pour(self, utilisateur: str) -> bool:
+        """Ce locataire a-t-il deja quelque chose en cours ?
+
+        LA QUESTION A CHANGE. Elle etait « la file est-elle occupee », toutes
+        personnes confondues : le deuxieme locataire se voyait refuser un depot
+        parce que le premier generait un CV, sans comprendre pourquoi. Le refus
+        existe pour ne pas lancer deux appels modele du MEME utilisateur en
+        parallele ; il n'a jamais eu de raison de traverser les comptes.
+        """
+        with self.verrou:
+            if self.actif and self.actif.get("utilisateur") == utilisateur:
+                return True
+            return any(a.get("utilisateur") == utilisateur for a in self.attente)
+
+    def deposer(self, texte: str, nom: str, utilisateur: str) -> tuple[bool, str]:
+        """Met un CV en file, sauf si une generation tourne pour cette personne.
 
         Le meme refus que la pre-evaluation, et pour la meme raison : les deux
         appellent le meme moteur, les lancer ensemble les ralentit tous les deux.
         """
-        with self.verrou:
-            if self.actif or self.jobs.qsize():
-                return False, "un CV est en cours d\u2019\u00e9criture, redépose juste après"
-        ident = self.ajouter({"type": "depot", "texte": texte, "titre": nom, "url": ""})
-        return True, f"CV en file (n\u00b0 {ident})"
+        if self._occupee_pour(utilisateur):
+            return False, "un CV est en cours d’écriture, redépose juste après"
+        ident = self.ajouter({"type": "depot", "texte": texte, "titre": nom,
+                              "url": "", "utilisateur": utilisateur})
+        return True, f"CV en file (n° {ident})"
 
     # ------------------------------------------------------------ la veille
 

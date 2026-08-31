@@ -4,10 +4,11 @@
 Il n'existe pas pour documenter : il existe pour qu'on n'oublie rien et qu'on ne
 refasse pas deux fois un arbitrage déjà tranché.*
 
-**État au 31 août 2026** — 161 tests Python, 22 tests Node. **Multi-locataire, de bout en bout.**
+**État au 31 août 2026** — 216 tests Python, 22 tests Node. **Multi-locataire, de bout en bout.**
 L'application lit et écrit dans Postgres avec le JWT de la personne ; un second compte réel,
 face aux 113 candidatures en base, en voit zéro (`supabase/verifier_application.py`).
-Cinq écrans, une extension, un dépôt de CV, des comptes.
+Le profil a quitté le disque pour la base. Un compte neuf passe par un parcours de
+bienvenue en cinq étapes, dont une discussion avec le modèle où **il demande et ne dit rien**.
 
 Légende : `[ ]` à faire · `[~]` en cours · `[x]` fait · `[!]` bloqué sur quelqu'un d'autre
 
@@ -51,17 +52,20 @@ Légende : `[ ]` à faire · `[~]` en cours · `[x]` fait · `[!]` bloqué sur q
 
 ### Ce qui reste avant d'ouvrir à quelqu'un d'autre
 
-- [ ] **Appliquer `supabase/002_extension.sql`** dans l'éditeur SQL du projet — sans lui, la clé d'extension n'a pas de colonne où vivre et Réglages affiche « Aucune clé » quoi qu'on fasse
-- [ ] **`python supabase/reprise_fichiers.py --compte …  --vraiment`** — range `profile/` et `out/.depots` dans `donnees/<uid>/`. Il copie, il ne déplace pas
+- [ ] **Appliquer `supabase/002_extension.sql` puis `003_profil.sql`** dans l'éditeur SQL du projet. Vérifié le 31/08 : aucune des deux n'est passée. Sans elles, la clé d'extension n'a pas de colonne où vivre, et le parcours de bienvenue retombe sur une déduction à partir du contenu — il fonctionne, mais ne se reprend pas au bon endroit et la visite guidée se remontre à chaque fois
+- [x] **`reprise_fichiers.py`** — fait. `profile/` et `out/.depots` sont sous `donnees/<uid>/`
+- [ ] **`python supabase/reprise_profil.py --compte … --vraiment`** — charge `profile.json` et `corpus.txt` dans `profil.contenu` / `profil.corpus`. **Sans ça, le compte de Mathieu est vu comme neuf** : le tableau de bord renvoie au parcours de bienvenue et une génération échoue sur « ton profil est vide »
+- [ ] **Le corpus en base est encore lettre-espacé** — 86 256 signes, 31 % d'espaces. Les extractions neuves sont déserrées (−46 %), mais celui-là a perdu ses frontières de mots avant d'arriver : il n'est pas récupérable, il faut redéposer les CV sources
 - [ ] **Les sessions vivent en mémoire** — un redémarrage déconnecte tout le monde. Acceptable à un processus ; à deux, ce dictionnaire devient une table et rien d'autre ne bouge
 - [ ] **Une capture d'extension échoue si aucun onglet Qandi n'est ouvert** — conséquence assumée du refus d'utiliser la clé de service en tâche de fond. À corriger avec un vrai jeton de service par locataire, pas en abaissant la garde
 
 ### Avant d'ouvrir les vannes
 
-- [ ] **Vérifier les 62 000 jetons d'entrée avec `count_tokens`** sur le tokenizer réellement utilisé — sinon la facture est jusqu'à 30 % plus élevée qu'annoncé
+- [x] **Une part du corpus était de l'espace** — les extractions PDF rendaient un texte lettre-espacé : 90 730 signes pour douze CV, dont **52 % d'espaces**. `core/text.deserrer` les recolle avant normalisation : −43 % sur l'ensemble, −46 % sur un CV type, et les citations redeviennent lisibles à l'écran. Chaque lettre étant son propre jeton, le gain sur la facture est du même ordre
+- [ ] **Vérifier les 62 000 jetons d'entrée avec `count_tokens`** sur le tokenizer réellement utilisé — sinon la facture est jusqu'à 30 % plus élevée qu'annoncé. À refaire *après* le déserrage : la mesure d'origine portait sur un corpus deux fois trop gros
 - [ ] **Mesurer la composition de ces 62 000 jetons** — chaque tranche de 10 000 supprimée vaut 12 000 $/an à 1 000 utilisateurs. Le corpus fait 66 % de l'entrée
 - [ ] Politique de confidentialité + CGU (prérequis LinkedIn *et* obligation propre)
-- [ ] Suppression de compte : effacer profil, corpus, candidatures, PDF, dépôts, offres consultées
+- [ ] Suppression de compte : effacer profil, corpus, candidatures, PDF, dépôts, offres consultées — **et `donnees/<uid>/`**. Constaté le 31/08 : trois comptes de test supprimés ont laissé leur répertoire derrière eux
 
 ---
 
@@ -69,13 +73,16 @@ Légende : `[ ]` à faire · `[~]` en cours · `[x]` fait · `[!]` bloqué sur q
 
 *Ordre choisi : chaque élément alimente le suivant.*
 
-- [ ] **1. Questions → enrichissement du profil**
-  Les questions existent déjà (`a_confirmer` au dépôt, `missing_info` à chaque
-  génération) ; il leur manque **un endroit où répondre** et un chemin vers le profil.
-  ⚠️ *Corriger d'abord la matière* : `missing_info` n'est pas dans les champs requis,
-  0 des 47 candidatures sans CV en portent, et les 97 entrées sont 96 formulations
-  distinctes — non dédoublonnables. À typer (trou du profil / trou de l'offre) et à
-  rendre requis.
+- [x] **1. Questions → enrichissement du profil** — fait le 31/08.
+  Le chemin manquant existe : `cvgen/app/bienvenue.py` pose les questions, les range dans
+  la table `question`, et **verse les réponses au profil avec la même discipline que le
+  dépôt** — chaque ajout cite un fragment exact de la réponse, vérifié en Python
+  (`core/cv/entretien.py`). Deux appels séparés, et c'est le point : le même appel qui
+  rédigerait aurait intérêt à ce que sa question ait été utile, et comblerait les trous
+  plutôt que de les signaler.
+  ⚠️ *Reste de la matière ancienne* : les 97 entrées héritées sont 96 formulations
+  distinctes. Elles portent maintenant un `sujet`, mais les anciennes ne l'ont pas —
+  elles restent indédoublonnables.
 
 - [ ] **2. Evidence Graph dans l'interface**
   Le mécanisme existe : citation exigée, vérifiée en Python, non-retrouvés affichés
@@ -89,10 +96,12 @@ Légende : `[ ]` à faire · `[~]` en cours · `[x]` fait · `[!]` bloqué sur q
   `Candidate Fit` **ne bouge pas**. L'IA n'a pas rendu le candidat meilleur, elle
   l'a mieux présenté.
 
-- [ ] **4. Cible de carrière par utilisateur, de bout en bout**
-  Le modèle de données est fait (`core/cv/cible.py`). Reste : le schéma dynamique
-  (`PRESCORE_SCHEMA` est construit **à l'import**, donc figé pour tout le monde), le
-  prompt, `vault.py`, et un écran pour la définir.
+- [~] **4. Cible de carrière par utilisateur, de bout en bout**
+  Le modèle de données est fait (`core/cv/cible.py`), **l'écran pour la définir aussi**
+  (étape 5 du parcours), et elle est écrite dans `profil.cible` avec la contrainte
+  « les poids totalisent 100 » vérifiée par Postgres. Reste : le schéma dynamique
+  (`PRESCORE_SCHEMA` est construit **à l'import**, donc encore figé pour tout le monde),
+  le prompt, et `vault.py`.
 
 - [ ] **5. Gap-to-job** — ce que tu as / ce que tu peux mieux démontrer / ce que tu n'as pas,
   avec le plafond honnête : *« même avec un CV parfait, ton adéquation maximale reste ~72 % »*.
@@ -141,6 +150,7 @@ Légende : `[ ]` à faire · `[~]` en cours · `[x]` fait · `[!]` bloqué sur q
 - [ ] **Course sur `corpus.txt`** : `ingest.build()` le réécrit pendant que `generate()` le lit. Le refus de la file est maintenant **par locataire**, donc il ne couvre plus le cas où la même personne lance les deux depuis deux onglets
 - [ ] **Le contrat n'est versionné nulle part** — après un changement de forme, rien dans les données ne dit à quelle version une entrée obéit
 - [ ] **`judge` jette ses motifs de refus** — le panneau « écartées » est vide par honnêteté
+- [ ] **Pas de `box-sizing: border-box` global** — voir le piège n° 19. Corrigé au cas par cas sur les deux écrans neufs ; la règle générale reste à poser, et à vérifier écran par écran
 - [ ] **Polices non auto-hébergées** — `cvgen/web/static/fonts/` existe et est vide ; l'application tire Newsreader, Hanken Grotesk et DM Mono de Google Fonts à chaque page
 - [ ] **Renommer le paquet `cvgen/` en `qandi/`**
 - [ ] **`_assert_satisfiable` s'exécute à l'import** — un schéma mal formé ne fait pas échouer un appel, il fait échouer l'import de tout le programme
@@ -166,3 +176,8 @@ Légende : `[ ]` à faire · `[~]` en cours · `[x]` fait · `[!]` bloqué sur q
 13. **Un en-tête HTTP est du latin-1.** « Sillage — SE EMEA » dans un `Content-Disposition` levait `UnicodeEncodeError`, donc 500 sur le téléchargement, pour un intitulé parfaitement ordinaire.
 14. **`contextvars` ne traverse pas un `threading.Thread`.** Le worker et les threads de veille reposent le contexte eux-mêmes. Une dépendance FastAPI `def` non plus : elle s'exécute dans un autre thread du pool que la route.
 15. **La clé de service annule le RLS jusque dans le worker.** Un `load()` sans filtre y rend les candidatures de tous les locataires.
+16. **`str.replace` qui ne trouve rien ne dit rien.** Trois correctifs d'un même lot ne se sont jamais appliqués, la suite est restée verte, et on l'a su en lançant le serveur à la main. Un patch scripté termine par une assertion sur son propre résultat.
+17. **Un thread de fond hors de portée des tests pourrit en silence.** C'est ce qui a permis au point 16 : le worker n'avait aucun test. `tests/test_worker.py` l'exécute maintenant dans le thread du test, avec des sondes à la place du modèle.
+18. **Le modèle invente la STRUCTURE, pas seulement le contenu.** Une citation exacte rangée sous une clé inventée a créé trois employeurs pour une seule expérience. La vérification de citation ne regarde pas la structure : l'énumération du schéma s'en charge.
+19. **Aucune feuille ne pose `box-sizing: border-box`.** `max-width` + marge intérieure déborde, et la page défile horizontalement. Constaté sur `/bienvenue` : 606 px de contenu dans une fenêtre de 566.
+20. **Une déformation d'extraction peut être irréversible.** Le corpus de production est lettre-espacé *sans* les doubles espaces qui marquaient les mots : les recoller donne « fortpourl'intégrationd'API ». Ce qui n'est plus dans la donnée ne se devine pas.

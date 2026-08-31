@@ -43,6 +43,95 @@ def _fold(text: str) -> str:
     return text
 
 
+# Une ligne est dite lettre-espacee quand la plupart de ses « mots » font un
+# seul caractere. Le seuil est haut : on prefere laisser passer une ligne abimee
+# plutot que d'en abimer une saine. « J ai 3 ans d XP » ne doit pas etre touche.
+_PART_UNITAIRE = 0.6
+_MOTS_MINIMUM = 6
+
+
+def _ligne_lettre_espacee(ligne: str) -> bool:
+    """Vrai seulement si la ligne est recollable SANS PERDRE LES MOTS.
+
+    LA DEUXIEME CONDITION A ETE TROUVEE SUR DES DONNEES REELLES, ET ELLE EST LA
+    PLUS IMPORTANTE. Le corpus de production porte la meme deformation mais
+    SANS les doubles espaces : une normalisation anterieure les avait deja
+    reduits a un. Recoller cette ligne-la donne
+    « fortpourl'integrationd'API(REST,webhooks) » — les lettres se rejoignent, et
+    les mots avec. On aurait echange un texte lisible par une machine contre un
+    texte lisible par personne.
+
+    Sans double espace, la frontiere de mot n'existe plus dans la donnee : elle
+    n'est pas devinable, donc on ne devine pas. On laisse la ligne telle quelle.
+    """
+    mots = ligne.split(" ")
+    utiles = [m for m in mots if m]
+    if len(utiles) < _MOTS_MINIMUM:
+        return False
+    if "  " not in ligne:
+        return False
+    unitaires = sum(1 for m in utiles if len(m) == 1)
+    return unitaires / len(utiles) >= _PART_UNITAIRE
+
+
+def deserrer(texte: str) -> str:
+    """Recolle un texte dont chaque lettre a ete separee par une espace.
+
+    Certains PDF encodent le crenage comme de l'espacement de caracteres, et
+    l'extraction le prend au mot : « V a i r e s - s u r - M a r n e  /  P e r m
+    i s  B ». Mesure sur un CV reel du depot : 52,4 % du texte extrait etait des
+    espaces.
+
+    LA CONVENTION QUI REND CA REVERSIBLE : dans ces lignes, les lettres sont
+    separees par UNE espace et les mots par DEUX. On protege les doubles, on
+    retire les simples, on rend les doubles.
+
+    Ligne par ligne, et seulement sur celles qui sont vraiment dans cet etat :
+    un document mixte — une moitie de tableau, une moitie de prose — ne doit pas
+    voir sa prose recollee.
+    """
+    if not texte:
+        return ""
+    sorties = []
+    for ligne in texte.split("\n"):
+        if _ligne_lettre_espacee(ligne):
+            ligne = ligne.replace("  ", "\x00").replace(" ", "").replace("\x00", " ")
+        sorties.append(ligne)
+    return "\n".join(sorties)
+
+
+def part_espaces(texte: str) -> float:
+    """La proportion d'espaces. Au-dela de ~35 %, un texte est suspect."""
+    if not texte:
+        return 0.0
+    return texte.count(" ") / len(texte)
+
+
+def pour_comparer(text: str) -> str:
+    """Reduit un texte a ce qui a ete DIT, pas a la facon dont il a ete encode.
+
+    Sert a verifier qu'une citation se retrouve dans sa source. Trois familles
+    de differences doivent disparaitre, parce qu'aucune ne change le sens :
+
+        la ponctuation   une extraction de PDF change les espaces, les tirets et
+                         les guillemets. « trois jours » et « trois  jours »
+                         sont le meme texte ;
+        la casse         un modele qui recopie majuscule une phrase de debut de
+                         ligne n'invente rien ;
+        les accents      la personne tape « passés », le modele recopie depuis
+                         une extraction ou l'accent a saute. Confondre e et é ne
+                         permet de fabriquer aucune affirmation differente.
+
+    Ce qui NE disparait pas : les chiffres, les lettres, l'ordre. C'est ce qui
+    fait qu'une citation inventee reste detectable.
+    """
+    if not text:
+        return ""
+    plie = unicodedata.normalize("NFD", str(text))
+    return "".join(c.lower() for c in plie
+                   if c.isalnum() and not unicodedata.combining(c))
+
+
 def fold_typography(text: str) -> str:
     """Aplatit la ponctuation typographique en gardant tout l'Unicode restant.
 
