@@ -94,7 +94,8 @@ QUESTIONS_SCHEMA = _obj(
 BLOCS = ("experience", "projects", "chiffres_verifies", "atouts",
          "tech_stack", "certifications", "known_gaps")
 
-def _ajout(cles_connues: tuple[str, ...] = ()) -> dict:
+def _ajout(cles_connues: tuple[str, ...] = (),
+           reperes: tuple[str, ...] = ()) -> dict:
     """La forme d'un ajout, pour CE profil-la.
 
     `cle` DESIGNE UNE LIGNE QUI EXISTE DEJA, ET LE SCHEMA L'IMPOSE. Un texte
@@ -119,17 +120,27 @@ def _ajout(cles_connues: tuple[str, ...] = ()) -> dict:
             # lui, on ne saurait pas dans QUELLE reponse chercher la citation,
             # et la verification porterait sur la concatenation de toutes — ce
             # qui la rendrait presque toujours vraie, donc inutile.
-            "question": _STR,
+            # UN REPERE COURT, PAS UN UUID. On a demande au modele de recopier
+            # `bd12d43e-a621-44c3-8493-00044b4393da` : trente-six caracteres
+            # sans structure ni sens. Sur un vrai appel, deux ajouts sur deux
+            # ont ete refuses avec « cite une reponse qui n'existe pas », alors
+            # que leurs citations etaient exactes. Le refus etait juste — on ne
+            # verifie pas contre une source qu'on n'identifie pas — mais la
+            # faute etait dans la question posee. Un enum de « 1 », « 2 », « 3 »
+            # ne se recopie pas de travers.
+            "question": ({"type": "string", "enum": list(reperes)} if reperes
+                         else _STR),
         },
         ["bloc", "cle", "valeur", "citation", "question"],
     )
 
 
-def schema_versement(cles_connues: tuple[str, ...] = ()) -> dict:
-    """Le contrat de versement, ajuste au profil de la personne."""
+def schema_versement(cles_connues: tuple[str, ...] = (),
+                     reperes: tuple[str, ...] = ()) -> dict:
+    """Le contrat de versement, ajuste au profil et aux reponses du moment."""
     return _obj(
         {
-            "ajouts": _arr(_ajout(cles_connues), MAX_AJOUTS),
+            "ajouts": _arr(_ajout(cles_connues, reperes), MAX_AJOUTS),
             # Ce que la reponse dit mais qu'on ne peut pas ranger : une
             # contradiction avec le profil, une information qui appelle une
             # question de plus.

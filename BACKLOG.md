@@ -4,7 +4,7 @@
 Il n'existe pas pour documenter : il existe pour qu'on n'oublie rien et qu'on ne
 refasse pas deux fois un arbitrage déjà tranché.*
 
-**État au 31 août 2026** — 251 tests Python, 22 tests Node. **Multi-locataire, de bout en bout.**
+**État au 31 août 2026** — 253 tests Python, 22 tests Node. **Multi-locataire, de bout en bout.**
 L'application lit et écrit dans Postgres avec le JWT de la personne ; un second compte réel,
 face aux 113 candidatures en base, en voit zéro (`supabase/verifier_application.py`).
 Le profil a quitté le disque pour la base. Un compte neuf passe par un parcours de
@@ -49,6 +49,17 @@ Légende : `[ ]` à faire · `[~]` en cours · `[x]` fait · `[!]` bloqué sur q
 - [x] **Profil et corpus par locataire** — `cvgen/app/espace.py`. Ce ne sont plus des constantes mais des fonctions **qui lèvent** quand on ne dit pas de qui on parle. Pas de valeur par défaut : un oubli plante, il ne fuit pas
 - [~] **Cookie `secure`** — le code le pose déjà, `QANDI_HTTPS=1` l'active. Reste à le mettre à 1 le jour du déploiement, et pas avant : en local le serveur est en clair, un cookie `secure` n'y serait jamais renvoyé et personne ne pourrait entrer
 - [~] **Quota par utilisateur** — les colonnes existent (`profil.generations_du_mois`, `mois_compte`, dans `002_extension.sql`) pour que la mesure commence maintenant. Rien ne les lit encore : le coût est strictement linéaire en usage, un seul utilisateur non plafonné annule la marge de quinze abonnés
+
+### Comment vérifier que ça marche
+
+Trois outils, trois questions différentes. Les deux derniers **dépensent de l'argent** :
+ils appellent le modèle, ce qu'aucune suite de tests ne fait.
+
+| | question posée | coût |
+|---|---|---|
+| `supabase/verifier_isolation.py` | la **base** isole-t-elle ? | gratuit |
+| `supabase/verifier_application.py` | l'**application** isole-t-elle ce que la base isole ? | gratuit |
+| `supabase/verifier_parcours.py` | est-ce que **ça marche**, d'un compte vide à un CV ? | ~2 min, 5–7 appels modèle |
 
 ### Ce qui reste avant d'ouvrir à quelqu'un d'autre
 
@@ -187,8 +198,9 @@ Légende : `[ ]` à faire · `[~]` en cours · `[x]` fait · `[!]` bloqué sur q
 18. **Le modèle invente la STRUCTURE, pas seulement le contenu.** Une citation exacte rangée sous une clé inventée a créé trois employeurs pour une seule expérience. La vérification de citation ne regarde pas la structure : l'énumération du schéma s'en charge.
 19. **Aucune feuille ne pose `box-sizing: border-box`.** `max-width` + marge intérieure déborde, et la page défile horizontalement. Constaté sur `/bienvenue` : 606 px de contenu dans une fenêtre de 566.
 20. **Un refus hérité peut interdire ce qu'on vient d'autoriser.** `deposer` refusait d'entrer en file si le locataire y avait déjà quelque chose — règle venue de la pré-évaluation, où elle est juste (elle tourne dans un thread à côté). Un dépôt passe par la file : un seul worker la vide, les travaux se suivent quoi qu'il arrive. Le refus ne sérialisait rien et rendait le lot de dix impossible.
-21. **Un compte rendu qui s'efface tout seul n'a pas été lu.** La page de profil se recharge après un rangement — le profil a changé. Le compte rendu partait avec, or c'est le message qu'il ne faut pas rater : « ces trois éléments n'ont PAS rejoint ton profil ». Il vit dans `sessionStorage` et ne part que sur une croix. Aucune minuterie : ce n'est pas une notification de succès, c'est une liste de choses à corriger.
-22. **Un bouton dont le compte vient du serveur naît périmé.** « Ranger 0 réponse » était désactivé au chargement et répondre à trois questions ne le réveillait pas : il fallait recharger, ce que personne ne devine.
-23. **Un panneau conditionné à son contenu devient une impasse quand on a fini.** Plus de question ouverte, plus de panneau — donc plus de bouton pour en demander d'autres ni pour ranger ce qui attend, au moment précis où la personne avait le mieux travaillé.
-24. **Un message d'erreur doit nommer ce que la personne a fourni.** `extract` construisait le sien à partir du nom temporaire que *nous* choisissons : « depot.pdf est illisible », sur un lot de dix, ne dit pas lequel corriger.
-25. **Une déformation d'extraction peut être irréversible.** Le corpus de production est lettre-espacé *sans* les doubles espaces qui marquaient les mots : les recoller donne « fortpourl'intégrationd'API ». Ce qui n'est plus dans la donnée ne se devine pas.
+21. **Ne demande pas à un modèle de recopier un uuid.** Le versement lui faisait citer `bd12d43e-a621-44c3-8493-00044b4393da` : trente-six caractères sans structure ni sens. Sur un parcours réel, deux ajouts sur deux ont été refusés pour « cite une réponse qui n'existe pas », alors que leurs citations étaient exactes. Le refus était juste — on ne vérifie pas contre une source qu'on n'identifie pas — mais la faute était dans la question posée. Un enum de « 1 », « 2 », « 3 » ne se recopie pas de travers.
+22. **Un compte rendu qui s'efface tout seul n'a pas été lu.** La page de profil se recharge après un rangement — le profil a changé. Le compte rendu partait avec, or c'est le message qu'il ne faut pas rater : « ces trois éléments n'ont PAS rejoint ton profil ». Il vit dans `sessionStorage` et ne part que sur une croix. Aucune minuterie : ce n'est pas une notification de succès, c'est une liste de choses à corriger.
+26. **Un bouton dont le compte vient du serveur naît périmé.** « Ranger 0 réponse » était désactivé au chargement et répondre à trois questions ne le réveillait pas : il fallait recharger, ce que personne ne devine.
+26. **Un panneau conditionné à son contenu devient une impasse quand on a fini.** Plus de question ouverte, plus de panneau — donc plus de bouton pour en demander d'autres ni pour ranger ce qui attend, au moment précis où la personne avait le mieux travaillé.
+26. **Un message d'erreur doit nommer ce que la personne a fourni.** `extract` construisait le sien à partir du nom temporaire que *nous* choisissons : « depot.pdf est illisible », sur un lot de dix, ne dit pas lequel corriger.
+26. **Une déformation d'extraction peut être irréversible.** Le corpus de production est lettre-espacé *sans* les doubles espaces qui marquaient les mots : les recoller donne « fortpourl'intégrationd'API ». Ce qui n'est plus dans la donnée ne se devine pas.

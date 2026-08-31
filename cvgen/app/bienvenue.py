@@ -532,10 +532,14 @@ def verser(config: Config, on_usage=None) -> dict:
     if not en_attente:
         return {"ajoutes": 0, "non_etayes": [], "signale": []}
 
-    reponses = {str(q["id"]): str(q["reponse"]) for q in en_attente}
+    # UN REPERE COURT PAR REPONSE, ET C'EST LUI QUE LE MODELE CITE. Voir
+    # `core/cv/entretien._ajout` : lui faire recopier un uuid de trente-six
+    # caracteres produisait des refus sur des citations pourtant exactes.
+    reperes = {str(i): q for i, q in enumerate(en_attente, start=1)}
+    reponses = {repere: str(q["reponse"]) for repere, q in reperes.items()}
     bloc = "\n\n".join(
-        f"[{q['id']}] QUESTION : {q['texte']}\nREPONSE : {q['reponse']}"
-        for q in en_attente)
+        f"[{repere}] QUESTION : {q['texte']}\nREPONSE : {q['reponse']}"
+        for repere, q in reperes.items())
 
     # Les cles que le modele a le droit de nommer : celles qui existent. Le
     # schema est donc construit a chaque appel, pour ce profil-la.
@@ -547,8 +551,8 @@ def verser(config: Config, on_usage=None) -> dict:
         f"=== REPONSES A RANGER ===\n{bloc}\n\n"
         f"Les experiences existantes sont : {', '.join(cles) or '(aucune)'}. "
         f"`cle` ne peut designer que l'une d'elles, ou rester vide.",
-        schema_versement(cles), config.model, config.api_key, config.oauth_token,
-        on_usage,
+        schema_versement(cles, tuple(reperes)), config.model, config.api_key,
+        config.oauth_token, on_usage,
     )
     if not isinstance(propose, dict):
         raise BienvenueError("le rangement des réponses n’a rien rendu d’exploitable")
@@ -566,7 +570,7 @@ def verser(config: Config, on_usage=None) -> dict:
     # Les questions sont marquees versees meme quand rien n'a ete retenu : la
     # reponse a bien ete traitee, et la reposer ne donnerait pas mieux.
     espace.base().table("question").update({"versee_le": _maintenant()}).in_(
-        "id", list(reponses)).execute()
+        "id", [str(q["id"]) for q in en_attente]).execute()
 
     return {"ajoutes": len(gardes), "non_etayes": non_etayes,
             "signale": propose.get("signale") or []}

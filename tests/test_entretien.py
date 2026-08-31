@@ -60,6 +60,26 @@ class LeSchemaNePermetPasD_Affirmer(unittest.TestCase):
                          ["", "concilium", "ppc_digital"])
         self.assertIn("cle", ajout["required"])
 
+    def test_la_question_citee_est_un_repere_court_pas_un_uuid(self):
+        """VU SUR UN PARCOURS DE BOUT EN BOUT. On demandait au modele de recopier
+        `bd12d43e-a621-44c3-8493-00044b4393da` : trente-six caracteres sans
+        structure ni sens. Deux ajouts sur deux ont ete refuses avec « cite une
+        reponse qui n'existe pas », alors que leurs citations etaient exactes.
+
+        Le refus etait juste — on ne verifie pas contre une source qu'on
+        n'identifie pas — mais la faute etait dans la question posee."""
+        from cvgen.core.cv.entretien import schema_versement
+
+        ajout = schema_versement((), ("1", "2", "3"))["properties"]["ajouts"]["items"]
+        self.assertEqual(ajout["properties"]["question"]["enum"], ["1", "2", "3"])
+
+    def test_sans_repere_le_champ_reste_libre(self):
+        """Le repli quand rien n'est en attente : un enum vide serait invalide."""
+        from cvgen.core.cv.entretien import schema_versement
+
+        ajout = schema_versement()["properties"]["ajouts"]["items"]
+        self.assertNotIn("enum", ajout["properties"]["question"])
+
     def test_sans_experience_connue_seule_la_cle_vide_est_permise(self):
         from cvgen.core.cv.entretien import schema_versement
 
