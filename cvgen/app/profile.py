@@ -148,12 +148,46 @@ def load_rules() -> list:
     contenu = donnees.get("contenu") or {}
     if not contenu:
         return []
-    # Les garde-fous derives du contenu, plus ceux poses explicitement sur la
-    # colonne dediee. La colonne existe pour ce qu'aucune derivation ne peut
-    # deviner — un interdit dicte par la personne elle-meme.
-    regles = list(_rules.derive(contenu))
-    regles += [r for r in (donnees.get("garde_fous") or []) if str(r).strip()]
-    return regles
+    # LA COLONNE EST REATTACHEE AVANT LA DERIVATION, PAS AJOUTEE APRES. Les
+    # garde-fous sont hors liste blanche : ils n'existent pas dans `contenu`, et
+    # `derive` doit pourtant les voir pour en faire des `Rule` — les concatener
+    # ensuite melangerait des objets et des chaines.
+    complet = dict(contenu)
+    complet["garde_fous"] = decoder_gardes(donnees.get("garde_fous") or [])
+    return _rules.derive(complet)
+
+
+def encoder_gardes(regles: list) -> list[str]:
+    """Serialise les garde-fous pour une colonne `text[]`.
+
+    UNE REGLE EST UN OBJET, LA COLONNE EST DU TEXTE. `str(dict)` donne du Python
+    litteral que `derive` refuse en silence : 45 regles ecrites, 4 relues, et les
+    41 perdues sont exactement celles qui interdisent d'ecrire une certification
+    non obtenue. Le JSON, lui, fait l'aller-retour.
+    """
+    sortie = []
+    for regle in regles:
+        if isinstance(regle, dict) and regle.get("target"):
+            sortie.append(json.dumps(regle, ensure_ascii=False))
+        elif isinstance(regle, str) and regle.strip():
+            sortie.append(regle.strip())
+    return sortie
+
+
+def decoder_gardes(brutes: list) -> list[dict]:
+    """L'inverse. Une entree illisible est ignoree, pas devinee."""
+    sortie = []
+    for brute in brutes:
+        if isinstance(brute, dict):
+            sortie.append(brute)
+            continue
+        try:
+            objet = json.loads(str(brute))
+        except (ValueError, TypeError):
+            continue
+        if isinstance(objet, dict) and objet.get("target"):
+            sortie.append(objet)
+    return sortie
 
 
 def load_corpus() -> str:

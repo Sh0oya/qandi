@@ -190,3 +190,53 @@ class LeVersementRangeAuBonEndroit(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LesGardeFousFontL_AllerRetour(unittest.TestCase):
+    """`profil.garde_fous` est un `text[]`, une regle est un OBJET.
+
+    MESURE AU MOMENT DU DEFAUT : 45 regles ecrites avec `str(dict)`, 4 relues.
+    Les 41 perdues sont exactement celles qui interdisent d'ecrire une
+    certification non obtenue sur un CV — c'est-a-dire le coeur du dispositif
+    anti-invention. Rien n'aurait signale la perte : le CV serait simplement
+    devenu plus flatteur.
+    """
+
+    REGLES = [
+        {"kind": "terme", "target": "bloomberg market concepts",
+         "scope": "tout", "reason": "certification interdite"},
+        {"kind": "mot", "target": "expert", "reason": "niveau non demontrable"},
+    ]
+
+    def test_un_objet_survit_a_la_colonne_texte(self):
+        from cvgen.app.profile import decoder_gardes, encoder_gardes
+
+        encodees = encoder_gardes(self.REGLES)
+        self.assertTrue(all(isinstance(e, str) for e in encodees),
+                        "une colonne text[] n'accepte que du texte")
+        self.assertEqual(decoder_gardes(encodees), self.REGLES)
+
+    def test_str_dict_ne_survit_pas(self):
+        """La preuve que le format compte : `str()` produit du Python litteral,
+        que rien ne relit."""
+        from cvgen.app.profile import decoder_gardes
+
+        self.assertEqual(decoder_gardes([str(r) for r in self.REGLES]), [])
+
+    def test_une_entree_illisible_est_ignoree_pas_devinee(self):
+        from cvgen.app.profile import decoder_gardes
+
+        self.assertEqual(decoder_gardes(["{cassé", "", "[]", '{"reason": "sans cible"}']), [])
+
+    def test_les_regles_relues_derivent_comme_le_fichier(self):
+        from cvgen.app.profile import decoder_gardes, encoder_gardes
+        from cvgen.core import rules as _rules
+
+        profil = {"profile": {"nom": "X"}, "garde_fous": self.REGLES}
+        depuis_fichier = _rules.derive(profil)
+        depuis_base = _rules.derive(
+            {"profile": {"nom": "X"},
+             "garde_fous": decoder_gardes(encoder_gardes(self.REGLES))})
+        self.assertEqual([str(r) for r in depuis_base],
+                         [str(r) for r in depuis_fichier])
+        self.assertEqual(len(depuis_base), 2)

@@ -101,7 +101,12 @@ def main() -> int:
 
         contenu = _profil.filtrer(brut)
         ecartees = sorted(set(brut) - set(contenu))
-        gardes = _rules.derive(brut)
+        # LA COLONNE RECOIT LES REGLES BRUTES DU FICHIER, PAS LES DERIVEES.
+        # `derive` les relit et en tire des `Rule` au chargement ; y ecrire son
+        # propre resultat les compterait deux fois. Et elles partent en JSON :
+        # une regle est un objet, la colonne est un `text[]`.
+        gardes = _profil.encoder_gardes(brut.get("garde_fous") or [])
+        derivees = _rules.derive(brut)
         corpus = (corpus_fichier.read_text(encoding="utf-8", errors="replace").strip()
                   if corpus_fichier.exists() else "")
         identite = identite_depuis(contenu)
@@ -109,7 +114,7 @@ def main() -> int:
         print(f"  blocs repris          : {len(contenu)} — {', '.join(sorted(contenu))}")
         if ecartees:
             print(f"  blocs ecartes         : {', '.join(ecartees)}   (hors liste blanche)")
-        print(f"  garde-fous derives    : {len(gardes)}")
+        print(f"  garde-fous du fichier : {len(gardes)}   -> {len(derivees)} regles une fois derivees")
         print(f"  corpus                : {len(corpus)} signes")
         print(f"  identite              : {identite['nom'] or '(vide)'} · "
               f"{identite['localisation'] or '—'} · {len(identite['liens'])} lien(s)")
