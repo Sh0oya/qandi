@@ -120,6 +120,25 @@ def main() -> int:
         verifier("il voit ZERO candidature", comptes.get("total") == 0,
                  f"il en voit {comptes.get('total')} sur les {total} de la base")
 
+        print("\n  Le tableau de bord est ferme tant que le parcours n'est pas fait :")
+        for chemin in ("/accueil", "/trouver", "/suivre"):
+            code, corps = vu.demander(chemin, entetes={"Accept": "text/html"})
+            verifier(f"{chemin:<10} renvoie au parcours", code == 303, f"{code}")
+        for chemin in ("/reglages", "/profil", "/bienvenue"):
+            code, corps = vu.demander(chemin, entetes={"Accept": "text/html"})
+            verifier(f"{chemin:<10} reste atteignable", code == 200, f"{code}")
+
+        print("\n  Il fait son parcours, en sautant tout ce qui se saute :")
+        code, corps = vu.demander("/api/bienvenue/identite",
+                                  json_corps={"nom": "Locataire d'essai"})
+        verifier("identite posee", code == 200, corps[:90])
+        code, _ = vu.demander("/api/bienvenue/etape", json_corps={"etape": "cible"})
+        verifier("etapes intermediaires sautees", code == 200)
+        code, corps = vu.demander("/api/bienvenue/cible",
+                                  json_corps={"role": "Poste vise"})
+        verifier("cible posee, parcours fini", code == 200 and '"fini"' in corps,
+                 corps[:90])
+
         print("\n  Les ecrans repondent, et sont vides :")
         for chemin in ("/accueil", "/trouver", "/suivre", "/reglages", "/profil"):
             code, corps = vu.demander(chemin, entetes={"Accept": "text/html"})
@@ -127,6 +146,24 @@ def main() -> int:
             if code == 200:
                 verifier(f"{chemin:<10} ne montre aucune entreprise connue",
                          not _fuite(corps, service))
+
+        print("\n  La cle d'extension ne sert qu'a lui :")
+        # `json_corps={}` et pas seulement des en-tetes : sans corps, le client
+        # emet un GET, et la route ne repond qu'au POST.
+        code, corps = vu.demander("/api/extension/cle", json_corps={},
+                                  entetes={"Sec-Fetch-Site": "same-origin"})
+        verifier("emise", code == 200 and '"cle"' in corps, corps[:90])
+        if code == 200:
+            import json as _json
+            cle = _json.loads(corps)["cle"]
+            profils = service.table("profil").select(
+                "utilisateur, cle_extension_empreinte").not_.is_(
+                "cle_extension_empreinte", "null").execute().data
+            verifier("la base n'en garde que l'empreinte",
+                     all(cle not in str(p) for p in profils))
+            verifier("elle resout vers SON proprietaire et lui seul",
+                     sum(1 for p in profils
+                         if str(p["utilisateur"]) == intrus) == 1)
 
         print("\n  Il ne peut pas agir sur les candidatures d'un autre :")
         victime = service.table("candidature").select("id").limit(1).execute().data
@@ -139,6 +176,10 @@ def main() -> int:
                      f"code {code}, changed={change}")
 
             code, corps = vu.demander(f"/debrief/{cible}", entetes={"Accept": "text/html"})
+            # 404 quelle que soit la raison : le RLS ne rend rien, donc la
+            # reponse est identique a celle d'un identifiant inexistant.
+            # Distinguer les deux dirait « cet identifiant existe, mais pas chez
+            # toi » — ce qui est deja une information de trop.
             verifier("le debrief d'un autre rend 404", code == 404, f"{code}")
 
             code, corps = vu.demander(f"/fichier?cle={cible}")
