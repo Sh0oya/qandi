@@ -198,7 +198,17 @@ def main() -> int:
     finally:
         if intrus:
             service.auth.admin.delete_user(intrus)
-            print(f"\n  locataire jetable efface : {intrus[:8]}…")
+            # LE COMPTE PART, SON ESPACE DISQUE AUSSI. Les cascades de la base
+            # effacent les lignes ; elles ne savent rien de `donnees/<uid>/`.
+            # Sans ce geste, chaque passage de ce script laissait un repertoire
+            # derriere lui — et c'est exactement le trou que la suppression de
+            # compte devra fermer pour de vrai, sur des donnees qui comptent.
+            import shutil
+
+            from cvgen.app import espace
+
+            shutil.rmtree(espace.racine(intrus), ignore_errors=True)
+            print(f"\n  locataire jetable efface : {intrus[:8]}… (base et disque)")
         base.fermer(service)
 
 
