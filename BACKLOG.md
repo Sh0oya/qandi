@@ -4,7 +4,7 @@
 Il n'existe pas pour documenter : il existe pour qu'on n'oublie rien et qu'on ne
 refasse pas deux fois un arbitrage déjà tranché.*
 
-**État au 31 août 2026** — 216 tests Python, 22 tests Node. **Multi-locataire, de bout en bout.**
+**État au 31 août 2026** — 244 tests Python, 22 tests Node. **Multi-locataire, de bout en bout.**
 L'application lit et écrit dans Postgres avec le JWT de la personne ; un second compte réel,
 face aux 113 candidatures en base, en voit zéro (`supabase/verifier_application.py`).
 Le profil a quitté le disque pour la base. Un compte neuf passe par un parcours de
@@ -55,6 +55,7 @@ Légende : `[ ]` à faire · `[~]` en cours · `[x]` fait · `[!]` bloqué sur q
 - [ ] **Appliquer `supabase/002_extension.sql` puis `003_profil.sql`** dans l'éditeur SQL du projet. Vérifié le 31/08 : aucune des deux n'est passée. Sans elles, la clé d'extension n'a pas de colonne où vivre, et le parcours de bienvenue retombe sur une déduction à partir du contenu — il fonctionne, mais ne se reprend pas au bon endroit et la visite guidée se remontre à chaque fois
 - [x] **`reprise_fichiers.py`** — fait. `profile/` et `out/.depots` sont sous `donnees/<uid>/`
 - [ ] **`python supabase/reprise_profil.py --compte … --vraiment`** — charge `profile.json` et `corpus.txt` dans `profil.contenu` / `profil.corpus`. **Sans ça, le compte de Mathieu est vu comme neuf** : le tableau de bord renvoie au parcours de bienvenue et une génération échoue sur « ton profil est vide »
+- [x] **Jusqu'à dix CV d'un coup** — `core/cv/fusion.py` les rapproche AVANT que le modèle ne reprenne la parole : une expérience vue dans huit CV est une ligne avec huit sources, et les questions se dédoublonnent par mots porteurs plutôt que par comparaison exacte. Le compte de sources n'est pas décoratif : une information confirmée par plusieurs documents vaut plus qu'une vue une fois
 - [ ] **Le corpus en base est encore lettre-espacé** — 86 256 signes, 31 % d'espaces. Les extractions neuves sont déserrées (−46 %), mais celui-là a perdu ses frontières de mots avant d'arriver : il n'est pas récupérable, il faut redéposer les CV sources
 - [ ] **Les sessions vivent en mémoire** — un redémarrage déconnecte tout le monde. Acceptable à un processus ; à deux, ce dictionnaire devient une table et rien d'autre ne bouge
 - [ ] **Une capture d'extension échoue si aucun onglet Qandi n'est ouvert** — conséquence assumée du refus d'utiliser la clé de service en tâche de fond. À corriger avec un vrai jeton de service par locataire, pas en abaissant la garde
@@ -80,9 +81,14 @@ Légende : `[ ]` à faire · `[~]` en cours · `[x]` fait · `[!]` bloqué sur q
   (`core/cv/entretien.py`). Deux appels séparés, et c'est le point : le même appel qui
   rédigerait aurait intérêt à ce que sa question ait été utile, et comblerait les trous
   plutôt que de les signaler.
+  Depuis le 31/08 elles ont aussi **un écran permanent** : la page Profil, et plus
+  seulement l'écran de première connexion. 99 attendaient en base sans qu'aucune
+  interface n'en traite une seule — et elles ne s'arrêtent jamais, chaque génération
+  en produit deux ou trois.
   ⚠️ *Reste de la matière ancienne* : les 97 entrées héritées sont 96 formulations
-  distinctes. Elles portent maintenant un `sujet`, mais les anciennes ne l'ont pas —
-  elles restent indédoublonnables.
+  distinctes. `core/cv/fusion.dedoublonner_questions` les rapproche maintenant par
+  mots porteurs, mais seulement au dépôt — les anciennes lignes de la base ne sont
+  pas repassées dessus.
 
 - [ ] **2. Evidence Graph dans l'interface**
   Le mécanisme existe : citation exigée, vérifiée en Python, non-retrouvés affichés
@@ -180,4 +186,6 @@ Légende : `[ ]` à faire · `[~]` en cours · `[x]` fait · `[!]` bloqué sur q
 17. **Un thread de fond hors de portée des tests pourrit en silence.** C'est ce qui a permis au point 16 : le worker n'avait aucun test. `tests/test_worker.py` l'exécute maintenant dans le thread du test, avec des sondes à la place du modèle.
 18. **Le modèle invente la STRUCTURE, pas seulement le contenu.** Une citation exacte rangée sous une clé inventée a créé trois employeurs pour une seule expérience. La vérification de citation ne regarde pas la structure : l'énumération du schéma s'en charge.
 19. **Aucune feuille ne pose `box-sizing: border-box`.** `max-width` + marge intérieure déborde, et la page défile horizontalement. Constaté sur `/bienvenue` : 606 px de contenu dans une fenêtre de 566.
-20. **Une déformation d'extraction peut être irréversible.** Le corpus de production est lettre-espacé *sans* les doubles espaces qui marquaient les mots : les recoller donne « fortpourl'intégrationd'API ». Ce qui n'est plus dans la donnée ne se devine pas.
+20. **Un refus hérité peut interdire ce qu'on vient d'autoriser.** `deposer` refusait d'entrer en file si le locataire y avait déjà quelque chose — règle venue de la pré-évaluation, où elle est juste (elle tourne dans un thread à côté). Un dépôt passe par la file : un seul worker la vide, les travaux se suivent quoi qu'il arrive. Le refus ne sérialisait rien et rendait le lot de dix impossible.
+21. **Un message d'erreur doit nommer ce que la personne a fourni.** `extract` construisait le sien à partir du nom temporaire que *nous* choisissons : « depot.pdf est illisible », sur un lot de dix, ne dit pas lequel corriger.
+22. **Une déformation d'extraction peut être irréversible.** Le corpus de production est lettre-espacé *sans* les doubles espaces qui marquaient les mots : les recoller donne « fortpourl'intégrationd'API ». Ce qui n'est plus dans la donnée ne se devine pas.

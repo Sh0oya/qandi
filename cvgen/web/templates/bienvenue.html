@@ -75,10 +75,6 @@
                    color: var(--encre-2); }
   .parcours__pied { display: flex; align-items: center; justify-content: space-between;
                     gap: 14px; margin-top: 24px; flex-wrap: wrap; }
-  .parcours__sauter { background: none; border: 0; cursor: pointer; padding: 0;
-                      font: 400 14px var(--sans); color: var(--encre-2);
-                      text-decoration: underline; text-underline-offset: 3px; }
-  .parcours__sauter:hover { color: var(--encre); }
 
   /* --- les champs, en deux colonnes quand la place le permet --- */
   .grille { display: grid; grid-template-columns: 1fr 1fr; gap: 16px 18px; }
@@ -108,47 +104,6 @@
   .lu__cite { display: block; margin-top: 7px; padding-left: 12px;
               border-left: 2px solid var(--avocat-mi); overflow-wrap: anywhere;
               font: italic 13px/1.5 var(--serif); color: var(--encre-2); }
-
-  /* --- la discussion --- */
-  .echange { display: flex; flex-direction: column; gap: 18px; }
-  .demande { padding: 18px 20px; background: var(--turquoise-pale);
-             border-radius: var(--r-carte); }
-  .demande__texte { margin: 0; font: 400 var(--t-md)/1.5 var(--serif); }
-  .demande__pourquoi { margin: 8px 0 0; font-size: 13px; line-height: 1.55;
-                       color: var(--encre-2); }
-  .demande__exemple { margin: 10px 0 0; font-size: 12.5px; line-height: 1.55;
-                      color: var(--encre-2); }
-  /* `width: 100%` + marge interieure sans `border-box` deborde de 30 px :
-     meme piege que .parcours__corps, et il n'y a pas de reinitialisation
-     globale dans le projet. */
-  .demande textarea { box-sizing: border-box; width: 100%; margin-top: 14px; min-height: 96px; padding: 13px 15px;
-                      background: var(--carte); border: 1.5px solid var(--bord);
-                      border-radius: var(--r-carte); resize: vertical;
-                      font: 400 14.5px/1.6 var(--sans); color: var(--encre); }
-  .demande textarea:focus-visible { outline: 2.5px solid var(--encre); outline-offset: 2px; }
-  .demande__actions { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
-  .repondue { padding: 14px 16px; background: var(--creux); border-radius: var(--r-carte); }
-  .repondue__q { margin: 0; font-size: 13.5px; color: var(--encre-2); }
-  .repondue__r { margin: 6px 0 0; font-size: 14.5px; line-height: 1.55; }
-
-  /* --- ce que le versement a refuse : terre, c'est une limite --- */
-  .refus { margin-top: 16px; padding: 15px 17px; background: var(--terre-pale);
-           border-radius: var(--r-carte); }
-  .refus p { margin: 0 0 8px; font-size: 14px; }
-  .refus ul { margin: 0; padding-left: 20px; font-size: 13.5px; line-height: 1.6;
-              color: var(--encre-2); }
-
-  .attente { display: flex; align-items: center; gap: 12px; font-size: 14px;
-             color: var(--encre-2); }
-  .attente__point { width: 9px; height: 9px; border-radius: var(--r-bol);
-                    background: var(--moutarde); flex-shrink: 0; }
-
-  .souci { margin: 0 0 18px; padding: 14px 17px; background: var(--terre-pale);
-           border-radius: var(--r-carte); font-size: 14px; line-height: 1.55; }
-  .souci[hidden] { display: none; }
-
-  .hors-vue { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
-              overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
   @media (max-width: 620px) {
     .parcours__entete { padding: 0 20px; }
@@ -245,16 +200,21 @@
       <div class="panneau">
         <div class="bandeau">
           <h1 id="t-cv">Ton CV</h1>
-          <p class="parcours__mot">On le lit pour en tirer tes expériences, tes projets et
-             tes chiffres. <strong>Rien n’entre dans ton profil sans que tu l’aies vu</strong>&nbsp;:
-             l’écran suivant te montre chaque élément avec la phrase du CV d’où il sort.</p>
+          <p class="parcours__mot">Jusqu’à <strong>dix CV d’un coup</strong>. Plusieurs
+             versions valent mieux qu’une&nbsp;: on les rapproche avant de te poser
+             la moindre question, ce qui évite de te demander dix fois la même
+             chose — et une expérience confirmée par cinq documents vaut plus
+             qu’une vue une seule fois.</p>
+          <p class="parcours__mot"><strong>Rien n’entre dans ton profil sans que tu
+             l’aies vu</strong>&nbsp;: l’écran suivant montre chaque élément avec la
+             phrase du CV d’où il sort.</p>
         </div>
         <div class="panneau__corps">
           <div class="depot" id="zone-depot">
-            <p class="depot__mot">PDF, DOCX ou TXT. Un scan sans couche texte ne se lit
-               pas&nbsp;: réenregistre-le depuis le document d’origine.</p>
-            <input id="cv-fichier" type="file" accept=".pdf,.docx,.txt,.md" class="hors-vue">
-            <button type="button" class="btn btn--plein" data-agir="choisir">Choisir un fichier</button>
+            <p class="depot__mot">PDF, DOCX ou TXT, dix au maximum. Un scan sans couche
+               texte ne se lit pas&nbsp;: réenregistre-le depuis le document d’origine.</p>
+            <input id="cv-fichier" type="file" multiple accept=".pdf,.docx,.txt,.md" class="hors-vue">
+            <button type="button" class="btn btn--plein" data-agir="choisir">Choisir des fichiers</button>
             <span class="depot__nom" id="cv-nom"></span>
           </div>
           <div class="attente" id="cv-attente" hidden>
@@ -262,7 +222,7 @@
             <span id="cv-etape">lecture en cours…</span>
           </div>
           <div class="parcours__pied">
-            <button type="button" class="parcours__sauter" data-agir="sauter-cv">
+            <button type="button" class="discret" data-agir="sauter-cv">
               Je n’ai pas de CV sous la main
             </button>
             <button type="button" class="btn btn--plein" data-agir="deposer" disabled>Lire mon CV</button>
@@ -279,6 +239,15 @@
           <p class="parcours__mot">Chaque ligne porte la phrase de ton CV d’où elle
              vient. C’est ce qui empêche d’inventer&nbsp;: ce qui n’a pas de citation
              ne rentre pas.</p>
+          {% if propose.fichiers | length > 1 %}
+            <p class="parcours__mot">Rapproché depuis <strong>{{ propose.fichiers | length }} documents</strong>.
+              {% if propose.questions_avant_fusion > propose.a_confirmer | length %}
+                {{ propose.questions_avant_fusion }} questions sont devenues
+                {{ propose.a_confirmer | length }}&nbsp;: le reste disait la même chose
+                autrement.
+              {% endif %}
+            </p>
+          {% endif %}
         </div>
         <div class="panneau__corps">
           {% if propose.experiences or propose.projets %}
@@ -286,7 +255,8 @@
               {% for e in propose.experiences or [] %}
                 <li class="lu__ligne">
                   <span class="lu__quoi">{{ e.intitule }} — {{ e.employeur }}</span>
-                  <span class="lu__ou">{{ e.debut }} → {{ e.fin }}{% if e.lieu %} · {{ e.lieu }}{% endif %}</span>
+                  <span class="lu__ou">{{ e.debut }} → {{ e.fin }}{% if e.lieu %} · {{ e.lieu }}{% endif %}
+                    {%- if e.sources | length > 1 %} · <strong>vue dans {{ e.sources | length }} CV</strong>{% endif %}</span>
                   {% if e.citation %}<span class="lu__cite">{{ e.citation }}</span>{% endif %}
                 </li>
               {% endfor %}
@@ -312,7 +282,7 @@
           {% endif %}
 
           <div class="parcours__pied">
-            <button type="button" class="parcours__sauter" data-agir="retour-cv">
+            <button type="button" class="discret" data-agir="retour-cv">
               Déposer un autre CV
             </button>
             <button type="button" class="btn btn--plein" data-agir="accepter">
@@ -333,30 +303,10 @@
              exactement ce qui manque pour juger si une offre te va.</p>
         </div>
         <div class="panneau__corps">
-          <div class="echange" id="echange">
-            {% for q in questions %}
-              <div class="demande" data-question="{{ q.id }}">
-                <p class="demande__texte">{{ q.texte }}</p>
-                <textarea rows="4" aria-label="Ta réponse"></textarea>
-                <div class="demande__actions">
-                  <button type="button" class="btn btn--plein" data-agir="repondre">Répondre</button>
-                  <button type="button" class="parcours__sauter" data-agir="passer">
-                    Je ne sais pas
-                  </button>
-                </div>
-              </div>
-            {% endfor %}
-          </div>
-
-          <div class="attente" id="q-attente" hidden>
-            <span class="attente__point"></span>
-            <span id="q-etape">préparation des questions…</span>
-          </div>
-
-          <div id="verse"></div>
+          {% include "_questions.html" with context %}
 
           <div class="parcours__pied">
-            <button type="button" class="parcours__sauter" data-agir="sauter-discussion">
+            <button type="button" class="discret" data-agir="sauter-discussion">
               Passer cette étape
             </button>
             <span style="display:flex;gap:10px">
@@ -410,7 +360,7 @@
           </div>
 
           <div class="parcours__pied">
-            <button type="button" class="parcours__sauter" data-agir="sauter-cible">
+            <button type="button" class="discret" data-agir="sauter-cible">
               Utiliser les critères par défaut
             </button>
             <button type="button" class="btn btn--plein" data-agir="cible">Terminer</button>
@@ -446,6 +396,7 @@
 
 <div class="retours" id="retours" role="status" aria-live="polite"></div>
 
+<script src="/static/discussion.js"></script>
 <script src="/static/bienvenue.js"></script>
 <script>
   (function () {

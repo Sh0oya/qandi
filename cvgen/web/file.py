@@ -322,13 +322,19 @@ class File:
             return any(a.get("utilisateur") == utilisateur for a in self.attente)
 
     def deposer(self, texte: str, nom: str, utilisateur: str) -> tuple[bool, str]:
-        """Met un CV en file, sauf si une generation tourne pour cette personne.
+        """Met un CV en file. Sans condition.
 
-        Le meme refus que la pre-evaluation, et pour la meme raison : les deux
-        appellent le meme moteur, les lancer ensemble les ralentit tous les deux.
+        LE REFUS QUI ETAIT ICI N'AVAIT PLUS DE RAISON D'ETRE, ET IL RENDAIT LE
+        DEPOT MULTIPLE IMPOSSIBLE : le deuxieme fichier d'un lot de dix voyait le
+        premier en file et se faisait refuser.
+
+        Il venait de la pre-evaluation, ou il est justifie — `evaluer()` lance un
+        thread A COTE du worker, donc deux appels modele tournent vraiment en
+        parallele et se ralentissent. Un depot, lui, passe par la file : un seul
+        worker la vide, les travaux s'executent l'un apres l'autre quoi qu'il
+        arrive. Refuser d'y entrer ne serialisait rien de plus, ca empechait
+        seulement de faire la queue.
         """
-        if self._occupee_pour(utilisateur):
-            return False, "un CV est en cours d’écriture, redépose juste après"
         ident = self.ajouter({"type": "depot", "texte": texte, "titre": nom,
                               "url": "", "utilisateur": utilisateur})
         return True, f"CV en file (n° {ident})"

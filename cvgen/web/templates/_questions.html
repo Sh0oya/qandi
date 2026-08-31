@@ -1,0 +1,51 @@
+{#
+  Le bloc de questions, inclus par l'ecran de bienvenue ET par la page Profil.
+
+  UN SEUL GABARIT PARCE QUE C'EST UN SEUL OBJET. Une question nee d'un depot et
+  une question nee d'une generation se repondent de la meme facon, se versent au
+  meme profil, et n'ont aucune raison de s'afficher differemment. En avoir deux
+  copies, c'est en corriger une sur deux le jour ou le geste change.
+
+  Il attend deux variables :
+    `groupes`  [{genre, titre, mot, questions: [{id, texte, sujet}]}]
+    `compact`  vrai dans le parcours, ou l'espace est compte
+#}
+<div class="questions" data-discussion>
+  {% for groupe in groupes %}
+    <section class="questions__genre" data-genre="{{ groupe.genre }}">
+      {% if not compact %}
+        <h3 class="questions__titre">{{ groupe.titre }}
+          <span class="mono doux">{{ groupe.questions | length }}</span>
+        </h3>
+        <p class="questions__mot">{{ groupe.mot }}</p>
+      {% endif %}
+
+      {% for q in groupe.questions %}
+        <div class="demande" data-question="{{ q.id }}">
+          <p class="demande__texte">{{ q.texte }}</p>
+          {% if q.pourquoi %}<p class="demande__pourquoi">{{ q.pourquoi }}</p>{% endif %}
+          <textarea rows="3" aria-label="Ta réponse"></textarea>
+          <div class="demande__actions">
+            <button type="button" class="btn btn--plein" data-agir="repondre">Répondre</button>
+            {#
+              « Je ne sais pas » ferme la question sans mentir. Sans ce geste,
+              une question sans reponse revient a chaque tour, et la seule facon
+              d'avancer serait d'inventer quelque chose — exactement ce que tout
+              le reste de l'outil s'emploie a empecher.
+            #}
+            <button type="button" class="discret" data-agir="passer">
+              Je ne sais pas
+            </button>
+          </div>
+        </div>
+      {% endfor %}
+    </section>
+  {% endfor %}
+
+  <div class="attente" data-attente hidden>
+    <span class="attente__point"></span>
+    <span data-attente-mot>préparation…</span>
+  </div>
+
+  <div data-verse></div>
+</div>

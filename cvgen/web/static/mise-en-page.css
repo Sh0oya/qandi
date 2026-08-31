@@ -241,6 +241,78 @@
 }
 .retour button:hover { background: rgba(244,240,226,.26); }
 
+.profil__actions { display: flex; align-items: center; justify-content: space-between;
+                   gap: 14px; margin-top: 24px; flex-wrap: wrap; }
+.profil__mot { margin: 8px 0 0; font-size: 14px; line-height: 1.6; color: var(--encre-2); }
+
+/* ============================ la discussion ============================= */
+
+/* Le bloc de questions vit dans deux ecrans : le parcours de bienvenue et la
+   page Profil. Il est donc ici, pas dans le <style> de l'un des deux — la regle
+   qu'un test tient depuis que `.panneau__corps` a coute une page sans marges. */
+.questions { display: flex; flex-direction: column; gap: 26px; }
+.questions__genre { display: flex; flex-direction: column; gap: 14px; }
+.questions__titre { display: flex; align-items: baseline; gap: 10px;
+                    margin: 0; font: 400 var(--t-lg)/1.2 var(--serif); }
+.questions__mot { margin: -8px 0 2px; font-size: 13.5px; line-height: 1.55;
+                  color: var(--encre-2); }
+
+/* Turquoise : une question porte sur la trajectoire, pas sur l'avancement.
+   C'est la teinte de ce qui se projette. */
+.demande { padding: 18px 20px; background: var(--turquoise-pale);
+           border-radius: var(--r-carte); }
+.demande:nth-of-type(even) { border-radius: var(--r-carte-b); }
+.demande__texte { margin: 0; font: 400 var(--t-md)/1.5 var(--serif); }
+.demande__pourquoi { margin: 8px 0 0; font-size: 13px; line-height: 1.55;
+                     color: var(--encre-2); }
+.demande__exemple { margin: 10px 0 0; font-size: 12.5px; line-height: 1.55;
+                    color: var(--encre-2); }
+.demande textarea {
+  box-sizing: border-box; width: 100%; margin-top: 14px; min-height: 88px;
+  padding: 13px 15px; background: var(--carte); border: 1.5px solid var(--bord);
+  border-radius: var(--r-carte); resize: vertical;
+  font: 400 14.5px/1.6 var(--sans); color: var(--encre);
+}
+.demande textarea:focus-visible { outline: 2.5px solid var(--encre); outline-offset: 2px; }
+.demande__actions { display: flex; align-items: center; gap: 10px; margin-top: 12px;
+                    flex-wrap: wrap; }
+
+.repondue { padding: 14px 16px; background: var(--creux); border-radius: var(--r-carte); }
+.repondue__q { margin: 0; font-size: 13.5px; color: var(--encre-2); }
+.repondue__r { margin: 6px 0 0; font-size: 14.5px; line-height: 1.55; }
+
+/* Un bouton qui n'insiste pas : sauter une etape, passer une question. Il agit,
+   donc il reste un bouton — mais il ne dispute pas l'attention a l'action
+   principale, qui est a cote. */
+.discret { background: none; border: 0; cursor: pointer; padding: 0;
+           font: 400 14px var(--sans); color: var(--encre-2);
+           text-decoration: underline; text-underline-offset: 3px; }
+.discret:hover { color: var(--encre); }
+
+.attente { display: flex; align-items: center; gap: 12px; font-size: 14px;
+           color: var(--encre-2); }
+.attente__point { width: 9px; height: 9px; border-radius: var(--r-bol);
+                  background: var(--moutarde); flex-shrink: 0; }
+
+/* Ce que le versement a refuse appartient a la famille terre : c'est une
+   limite, pas une alerte decorative. */
+.refus { margin-top: 16px; padding: 15px 17px; background: var(--terre-pale);
+         border-radius: var(--r-carte); }
+.refus p { margin: 0 0 8px; font-size: 14px; }
+.refus ul { margin: 0; padding-left: 20px; font-size: 13.5px; line-height: 1.6;
+            color: var(--encre-2); }
+.verse__ok { margin: 16px 0 0; padding: 13px 16px; background: var(--avocat-pale);
+             border-radius: var(--r-carte); font-size: 14px; }
+
+/* Le mot que porte un refus ou une confirmation, en tete d'ecran. */
+.souci { margin: 0 0 18px; padding: 14px 17px; background: var(--terre-pale);
+         border-radius: var(--r-carte); font-size: 14px; line-height: 1.55; }
+.souci[hidden] { display: none; }
+
+/* Pour la synthese vocale seule, ou pour un champ qu'un bouton remplace. */
+.hors-vue { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+            overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
 /* ============================== la visite =============================== */
 
 /* Elle se pose PAR-DESSUS sans rien bloquer : le voile n'assombrit pas la page,

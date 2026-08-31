@@ -135,14 +135,51 @@ def _ardoise(nom: str) -> str:
     return (garde.strip("-") or "cv")[:40]
 
 
+# Dix CV, et pas plus. Au-dela, on ne rapproche plus des versions d'un meme
+# parcours : on empile des documents que personne ne relira, et chaque lecture
+# coute un appel modele. Dix couvre deux ans de candidatures.
+MAX_DEPOTS = 10
+
+
 def dernier() -> dict | None:
     """La proposition la plus recente, ou None."""
-    if not espace.depots().exists():
-        return None
-    fichiers = sorted(espace.depots().glob("*.json"))
-    if not fichiers:
-        return None
-    try:
-        return json.loads(fichiers[-1].read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return None
+    lectures = tous(limite=1, recentes_d_abord=True)
+    return lectures[0] if lectures else None
+
+
+def tous(limite: int = MAX_DEPOTS, recentes_d_abord: bool = False) -> list[dict]:
+    """Les propositions du locataire, la plus ancienne d'abord.
+
+    L'ORDRE PAR DEFAUT N'EST PAS COSMETIQUE. `fusion.fusionner` garde, a
+    information egale, la PREMIERE formulation rencontree : c'est donc le plus
+    ancien CV qui donne le squelette, et les suivants qui l'enrichissent. Prendre
+    le plus recent d'abord donnerait un resultat different a chaque depot.
+    """
+    dossier = espace.depots()
+    if not dossier.exists():
+        return []
+    fichiers = sorted(dossier.glob("*.json"), reverse=recentes_d_abord)
+    lectures = []
+    for chemin in fichiers[:limite]:
+        try:
+            lectures.append(json.loads(chemin.read_text(encoding="utf-8")))
+        except (OSError, json.JSONDecodeError):
+            continue          # une proposition abimee n'empeche pas de lire les autres
+    return lectures
+
+
+def combien() -> int:
+    dossier = espace.depots()
+    return len(list(dossier.glob("*.json"))) if dossier.exists() else 0
+
+
+def fusionne() -> dict:
+    """Les dix lectures rapprochees en une seule proposition.
+
+    C'est ce que voit l'ecran de relecture, et ce qu'accepte le parcours. Un CV
+    seul passe par le meme chemin : la fusion d'une liste d'un element rend cet
+    element, plus les compteurs de sources.
+    """
+    from cvgen.core.cv.fusion import fusionner
+
+    return fusionner(tous())

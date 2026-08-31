@@ -328,17 +328,65 @@ def ouvrir_questions(textes: list[str], sujet: str = "") -> int:
     return len(lignes)
 
 
-def questions_ouvertes(limite: int = 8) -> list[dict]:
-    lignes = espace.base().table("question").select(
-        "id, texte, sujet, cree_le").eq("genre", "profil").is_(
-        "reponse", "null").order("cree_le", desc=False).limit(limite).execute().data
+# Ce que chaque genre veut dire a l'ecran. `indetermine` est le genre des
+# questions reprises : la classification d'origine n'etait pas conservee, et
+# inventer retroactivement de quoi elles parlent serait pire que de le dire.
+GENRES = {
+    "profil": ("Sur ton parcours",
+               "Ce qu'un CV ne dit pas et qu'aucun document ne remplacera."),
+    "offre": ("Nées d'une offre",
+              "Ce qui a manqué pour rédiger, relevé pendant une génération."),
+    "indetermine": ("Reprises",
+                    "Venues de l'ancien magasin, avant qu'on les classe."),
+}
+
+
+def questions_ouvertes(limite: int = 8, genre: str | None = "profil") -> list[dict]:
+    """Les questions sans reponse. `genre=None` les rend toutes.
+
+    L'ordre est le plus ancien d'abord : une question qui attend depuis trois
+    mois passe avant celle de ce matin, sinon elle n'est jamais atteinte.
+    """
+    requete = espace.base().table("question").select(
+        "id, texte, sujet, genre, candidature, cree_le").is_("reponse", "null")
+    if genre:
+        requete = requete.eq("genre", genre)
+    lignes = requete.order("cree_le", desc=False).limit(limite).execute().data
     return [dict(l) for l in (lignes or [])]
 
 
-def questions_repondues(limite: int = 40) -> list[dict]:
-    lignes = espace.base().table("question").select(
-        "id, texte, reponse, versee_le").eq("genre", "profil").order(
-        "repondue_le", desc=True).limit(limite).execute().data
+def questions_par_genre(limite_par_genre: int = 12) -> list[dict]:
+    """Les questions ouvertes, rangees par genre, pour l'ecran de profil."""
+    groupes = []
+    for genre, (titre, mot) in GENRES.items():
+        ouvertes = questions_ouvertes(limite=limite_par_genre, genre=genre)
+        if ouvertes:
+            groupes.append({"genre": genre, "titre": titre, "mot": mot,
+                            "questions": ouvertes})
+    return groupes
+
+
+def combien_ouvertes() -> int:
+    try:
+        return espace.base().table("question").select(
+            "id", count="exact").is_("reponse", "null").execute().count or 0
+    except Exception:                                          # noqa: BLE001
+        return 0
+
+
+def questions_repondues(limite: int = 40, genre: str | None = "profil") -> list[dict]:
+    """`genre=None` rend les reponses de tous les genres.
+
+    LE VERSEMENT LES PREND TOUTES. Une reponse donnee sur une question nee d'une
+    offre enrichit le profil exactement autant qu'une autre : c'est la meme
+    personne qui parle de la meme experience. Les filtrer par genre ici revenait
+    a jeter les deux tiers de ce qu'on venait de demander.
+    """
+    requete = espace.base().table("question").select(
+        "id, texte, reponse, genre, versee_le").not_.is_("reponse", "null")
+    if genre:
+        requete = requete.eq("genre", genre)
+    lignes = requete.order("repondue_le", desc=True).limit(limite).execute().data
     return [dict(l) for l in (lignes or []) if l.get("reponse")]
 
 
@@ -479,7 +527,7 @@ def verser(config: Config, on_usage=None) -> dict:
     autres sont rendus a l'appelant pour etre montres — un refus visible vaut
     mieux qu'un refus silencieux.
     """
-    en_attente = [q for q in questions_repondues(limite=40)
+    en_attente = [q for q in questions_repondues(limite=40, genre=None)
                   if not q.get("versee_le") and str(q.get("reponse") or "").strip()]
     if not en_attente:
         return {"ajoutes": 0, "non_etayes": [], "signale": []}

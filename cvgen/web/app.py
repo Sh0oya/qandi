@@ -532,17 +532,26 @@ def reglages(request: Request, session: _comptes.Session = Depends(locataire)):
 
 @app.get("/profil")
 def profil(request: Request, session: _comptes.Session = Depends(locataire)):
-    """La derniere proposition, et rien de plus : elle attend d'etre acceptee."""
+    """Ce que Qandi sait de toi, et ce qu'il te reste a lui dire.
+
+    LES QUESTIONS SONT ICI, ET PLUS SEULEMENT DANS LE PARCOURS. Elles naissent
+    de deux sources et ne s'arretent jamais : `a_confirmer` a chaque depot, et
+    `missing_info` a chaque generation. Les avoir logees dans l'ecran de
+    premiere connexion revenait a dire qu'on n'y repond que le premier jour —
+    ce qui est faux pour la seconde, qui en produit deux ou trois par CV.
+    """
     with dedans(session):
-        dernier = depot.dernier()
-        propose = (dernier or {}).get("propose") or {}
-        # L'onglet reste « Réglages » : le profil vit sous lui, et
-        # l'architecture a quatre onglets etait une decision, pas un hasard.
+        propose = depot.fusionne()
         return page(request, "profil.html", session, onglet="reglages",
-                    fichier=(dernier or {}).get("fichier", ""),
+                    fichier=" · ".join(propose.get("fichiers") or []),
+                    lus=len(propose.get("fichiers") or []),
+                    maximum=depot.MAX_DEPOTS,
                     propose=propose,
                     non_etaye=propose.get("non_etaye") or [],
-                    questions=propose.get("a_confirmer") or [],
+                    groupes=parcours.questions_par_genre(),
+                    ouvertes=parcours.combien_ouvertes(),
+                    a_verser=[q for q in parcours.questions_repondues(limite=40, genre=None)
+                              if not q.get("versee_le")],
                     illisible=propose.get("illisible") or [])
 
 
@@ -578,7 +587,7 @@ class Etape(BaseModel):
 def bienvenue(request: Request, session: _comptes.Session = Depends(locataire)):
     with dedans(session):
         etat = parcours.etat()
-        propose = (depot.dernier() or {}).get("propose") or {}
+        propose = depot.fusionne()
         return gabarits.TemplateResponse(request, "bienvenue.html", {
             "onglet": "", "moi": {"courriel": session.courriel},
             "etat": etat, "etapes": parcours.ETAPES, "titres": parcours.TITRES,
@@ -624,16 +633,24 @@ def bienvenue_lecture(session: _comptes.Session = Depends(locataire)):
     personne, qui voit une page qui charge puis une erreur.
     """
     with dedans(session):
-        dernier = depot.dernier() or {}
         instant = file.instantane(session.utilisateur)
-        propose = dernier.get("propose") or {}
+        lectures = depot.tous()
+        propose = depot.fusionne() if lectures else {}
+        # LA QUESTION N'EST PAS « UNE LECTURE EST-ELLE FINIE » MAIS « LA FILE
+        # EST-ELLE VIDE ». Poser les questions apres le premier CV d'un lot de
+        # dix, c'est les poser sur un dixieme du parcours — et les reposer
+        # ensuite, autrement formulees, sur les neuf autres.
         return {
-            "pret": bool(propose),
+            "pret": bool(propose) and not instant["en_file"],
             "en_cours": bool(instant["actif"]) or instant["en_file"] > 0,
+            "restants": instant["en_file"],
             "etape": (instant["actif"] or {}).get("etape", ""),
-            "fichier": dernier.get("fichier", ""),
+            "lus": len(lectures),
+            "maximum": depot.MAX_DEPOTS,
+            "fichiers": propose.get("fichiers") or [],
             "experiences": len(propose.get("experiences") or []),
             "questions": len(propose.get("a_confirmer") or []),
+            "questions_avant_fusion": propose.get("questions_avant_fusion", 0),
             "non_etaye": len(propose.get("non_etaye") or []),
         }
 
@@ -641,16 +658,15 @@ def bienvenue_lecture(session: _comptes.Session = Depends(locataire)):
 @app.post("/api/bienvenue/accepter")
 def bienvenue_accepter(session: _comptes.Session = Depends(locataire)):
     with dedans(session):
-        dernier = depot.dernier() or {}
-        propose = dernier.get("propose") or {}
-        if not propose:
+        propose = depot.fusionne()
+        if not propose.get("fichiers"):
             raise HTTPException(status_code=409,
                                 detail="aucune lecture de CV à accepter")
         return parcours.accepter_depot(propose)
 
 
-@app.post("/api/bienvenue/questions")
-def bienvenue_questions(session: _comptes.Session = Depends(locataire)):
+@app.post("/api/questions/suivantes")
+def questions_suivantes(session: _comptes.Session = Depends(locataire)):
     with dedans(session):
         try:
             return parcours.prochaines_questions(config)
@@ -661,8 +677,8 @@ def bienvenue_questions(session: _comptes.Session = Depends(locataire)):
             raise HTTPException(status_code=503, detail=premiere) from exc
 
 
-@app.post("/api/bienvenue/repondre")
-def bienvenue_repondre(corps: Reponse,
+@app.post("/api/questions/repondre")
+def questions_repondre(corps: Reponse,
                        session: _comptes.Session = Depends(locataire)):
     with dedans(session):
         try:
@@ -675,11 +691,11 @@ def bienvenue_repondre(corps: Reponse,
                 parcours.passer(corps.id)
         except parcours.BienvenueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
-        return {"restantes": len(parcours.questions_ouvertes())}
+        return {"restantes": parcours.combien_ouvertes()}
 
 
-@app.post("/api/bienvenue/verser")
-def bienvenue_verser(session: _comptes.Session = Depends(locataire)):
+@app.post("/api/questions/verser")
+def questions_verser(session: _comptes.Session = Depends(locataire)):
     with dedans(session):
         try:
             return parcours.verser(config)
@@ -809,7 +825,7 @@ def revoquer_cle(session: _comptes.Session = Depends(locataire),
 
 
 @app.post("/api/profil/deposer")
-async def deposer_cv(fichier: UploadFile = File(...),
+async def deposer_cv(fichiers: list[UploadFile] = File(..., alias="fichier"),
                      session: _comptes.Session = Depends(locataire)):
     """Recoit un CV, en propose un profil. N'ecrit jamais le profil lui-meme.
 
@@ -821,37 +837,69 @@ async def deposer_cv(fichier: UploadFile = File(...),
     le Content-Length declare : c'est bien, ca refuse avant de lire, mais un
     client qui ment sur l'en-tete passe a travers. On compte les octets recus.
     """
-    nom = Path(fichier.filename or "cv").name
-    suffixe = Path(nom).suffix.lower()
-    if suffixe not in (".pdf", ".docx", ".txt", ".md"):
+    with dedans(session):
+        deja = depot.combien()
+    reste = depot.MAX_DEPOTS - deja
+    if reste <= 0:
         raise HTTPException(
-            status_code=422,
-            detail="formats acceptés : PDF, DOCX, TXT. L’ancien format .doc n’est pas lisible.")
+            status_code=409,
+            detail=f"tu as déjà {deja} CV lus, le maximum. Supprime-en un avant d’en ajouter.")
+    if len(fichiers) > reste:
+        raise HTTPException(
+            status_code=409,
+            detail=f"{len(fichiers)} fichiers pour {reste} place(s) restante(s) "
+                   f"sur {depot.MAX_DEPOTS}.")
 
-    recu = bytearray()
-    while morceau := await fichier.read(64 * 1024):
-        recu.extend(morceau)
-        if len(recu) > MAX_DEPOT:
+    # ON LIT TOUT AVANT DE METTRE QUOI QUE CE SOIT EN FILE. Un lot dont le
+    # troisieme fichier est illisible ne doit pas laisser les deux premiers en
+    # cours de lecture : la personne corrigerait son lot et redeposerait les
+    # trois, et les deux premiers seraient lus deux fois — deux appels modele
+    # payes pour rien.
+    lus: list[tuple[str, str]] = []
+    for fichier in fichiers:
+        nom = Path(fichier.filename or "cv").name
+        suffixe = Path(nom).suffix.lower()
+        if suffixe not in (".pdf", ".docx", ".txt", ".md"):
             raise HTTPException(
-                status_code=413,
-                detail=f"ce fichier dépasse {MAX_DEPOT // (1024 * 1024)} Mo")
-    if not recu:
-        raise HTTPException(status_code=422, detail="ce fichier est vide")
+                status_code=422,
+                detail=f"{nom} : formats acceptés PDF, DOCX, TXT. "
+                       "L’ancien format .doc n’est pas lisible.")
 
-    # Le fichier passe par le disque parce que pypdf et python-docx veulent un
-    # chemin. Il est ecrit sous un nom que NOUS choisissons : celui du client ne
-    # decide d'aucun chemin.
-    with tempfile.TemporaryDirectory() as bac:
-        chemin = Path(bac) / f"depot{suffixe}"
-        chemin.write_bytes(bytes(recu))
-        texte, souci = ingest.extract(chemin)
-    if souci:
-        raise HTTPException(status_code=422, detail=souci)
+        recu = bytearray()
+        while morceau := await fichier.read(64 * 1024):
+            recu.extend(morceau)
+            if len(recu) > MAX_DEPOT:
+                raise HTTPException(
+                    status_code=413,
+                    detail=f"{nom} dépasse {MAX_DEPOT // (1024 * 1024)} Mo")
+        if not recu:
+            raise HTTPException(status_code=422, detail=f"{nom} est vide")
 
-    ok, message = file.deposer(texte, nom, session.utilisateur)
-    if not ok:
-        raise HTTPException(status_code=409, detail=message)
-    return {"message": message, "signes": len(texte)}
+        # Le fichier passe par le disque parce que pypdf et python-docx veulent
+        # un chemin. Il est ecrit sous un nom que NOUS choisissons : celui du
+        # client ne decide d'aucun chemin.
+        with tempfile.TemporaryDirectory() as bac:
+            chemin = Path(bac) / f"depot{suffixe}"
+            chemin.write_bytes(bytes(recu))
+            texte, souci = ingest.extract(chemin)
+        if souci:
+            # LE MESSAGE NOMME LE FICHIER DE LA PERSONNE. `extract` construit le
+            # sien a partir du chemin qu'il recoit — « depot.pdf », le nom
+            # temporaire que NOUS choisissons pour qu'un client ne decide
+            # d'aucun chemin. Avec un seul fichier c'etait deja opaque ; avec
+            # dix, ca ne dit meme plus lequel corriger.
+            raise HTTPException(status_code=422,
+                                detail=souci.replace(chemin.name, nom, 1))
+        lus.append((texte, nom))
+
+    for texte, nom in lus:
+        ok, message = file.deposer(texte, nom, session.utilisateur)
+        if not ok:
+            raise HTTPException(status_code=409, detail=message)
+
+    signes = sum(len(t) for t, _ in lus)
+    return {"message": f"{len(lus)} CV en file de lecture", "signes": signes,
+            "deposes": deja + len(lus), "maximum": depot.MAX_DEPOTS}
 
 
 @app.post("/api/generer")

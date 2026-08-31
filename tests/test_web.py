@@ -324,6 +324,52 @@ class Isolation(Socle):
         self.assertEqual([a["libelle"] for a in attente], ["cv.txt"])
         self.assertEqual(travail.instantane(self.bob.utilisateur)["attente"], [])
 
+    def test_dix_cv_partent_ensemble(self):
+        """Plusieurs versions valent mieux qu'une : on les rapproche avant de
+        poser la moindre question, ce qui evite d'en poser dix fois la meme."""
+        travail = self._file_vierge()
+        fichiers = [("fichier", (f"cv-{i}.txt", ("Camille " + "expérience " * 40).encode(),
+                                 "text/plain")) for i in range(10)]
+        r = self.client.post("/api/profil/deposer", files=fichiers)
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.json()["deposes"], 10)
+        attente = travail.instantane(self.alice.utilisateur)["attente"]
+        self.assertEqual(len(attente), 10)
+        self.assertEqual(travail.instantane(self.bob.utilisateur)["attente"], [])
+
+    def test_le_onzieme_est_refuse(self):
+        """Au-dela de dix, on n'empile plus des versions d'un meme parcours : on
+        empile des documents que personne ne relira, et chaque lecture coute un
+        appel modele."""
+        self._file_vierge()
+        fichiers = [("fichier", (f"cv-{i}.txt", ("Camille " + "expérience " * 40).encode(),
+                                 "text/plain")) for i in range(11)]
+        r = self.client.post("/api/profil/deposer", files=fichiers)
+        self.assertEqual(r.status_code, 409)
+        self.assertIn("10", r.json()["detail"])
+
+    def test_le_refus_nomme_le_fichier_de_la_personne(self):
+        """`extract` construit son message a partir du nom temporaire que NOUS
+        choisissons. Avec dix fichiers, « depot.pdf est illisible » ne dit pas
+        lequel corriger."""
+        self._file_vierge()
+        r = self.client.post("/api/profil/deposer", files=[
+            ("fichier", ("mon-vrai-cv.pdf", b"pas un PDF du tout", "application/pdf"))])
+        self.assertEqual(r.status_code, 422)
+        self.assertIn("mon-vrai-cv.pdf", r.json()["detail"])
+        self.assertNotIn("depot.pdf", r.json()["detail"])
+
+    def test_un_lot_dont_un_fichier_est_illisible_ne_met_rien_en_file(self):
+        """Sinon la personne corrige son lot, redepose les trois, et les deux
+        premiers sont lus deux fois — deux appels modele payes pour rien."""
+        travail = self._file_vierge()
+        r = self.client.post("/api/profil/deposer", files=[
+            ("fichier", ("bon.txt", ("Camille " + "expérience " * 40).encode(), "text/plain")),
+            ("fichier", ("mauvais.doc", b"peu importe", "application/msword")),
+        ])
+        self.assertEqual(r.status_code, 422)
+        self.assertEqual(travail.instantane(self.alice.utilisateur)["attente"], [])
+
     def test_un_format_illisible_est_refuse_avant_la_file(self):
         r = self.client.post("/api/profil/deposer",
                              files={"fichier": ("cv.doc", b"peu importe", "application/msword")})
@@ -682,7 +728,7 @@ class Bienvenue(Socle):
             bienvenue.ouvrir_questions(["Raconte une mission chez Marbre."], "essai")
         sienne = self.base.tables["question"][0]["id"]
 
-        r = self.vierge.post("/api/bienvenue/repondre",
+        r = self.vierge.post("/api/questions/repondre",
                              json={"id": sienne, "texte": "je réponds à la place"})
         self.assertEqual(r.status_code, 422)
         self.assertIsNone(self.base.tables["question"][0].get("reponse"))
@@ -697,10 +743,51 @@ class Bienvenue(Socle):
             ouvertes = bienvenue.questions_ouvertes()
             self.assertEqual(len(ouvertes), 1)
 
-            r = self.vierge.post("/api/bienvenue/repondre",
+            r = self.vierge.post("/api/questions/repondre",
                                  json={"id": ouvertes[0]["id"], "texte": "  "})
             self.assertEqual(r.status_code, 200)
             self.assertEqual(bienvenue.questions_ouvertes(), [])
+
+    def test_on_peut_repondre_aux_questions_depuis_le_profil(self):
+        """99 questions attendaient en base et rien dans l'interface n'en
+        traitait une seule. Elles naissent a chaque generation, pas seulement au
+        premier jour : les loger dans l'ecran de bienvenue revenait a dire qu'on
+        n'y repond qu'une fois."""
+        from cvgen.app import bienvenue, espace
+
+        with espace.sous(self.alice.utilisateur, self.comptes.client(self.alice)):
+            bienvenue.ouvrir_questions(["Raconte ta mission chez Marbre."], "essai")
+            ouverte = bienvenue.questions_ouvertes()[0]
+
+        page = self.client.get("/profil")
+        self.assertEqual(page.status_code, 200)
+        self.assertIn("Raconte ta mission chez Marbre.", page.text)
+        self.assertIn(ouverte["id"], page.text, "la question doit porter son identifiant")
+        self.assertIn("data-agir=\"repondre\"", page.text)
+
+        r = self.client.post("/api/questions/repondre",
+                             json={"id": ouverte["id"], "texte": "Trois mois, seul."})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.json()["restantes"], 0)
+
+    def test_les_questions_d_un_autre_ne_s_affichent_pas(self):
+        from cvgen.app import bienvenue, espace
+
+        with espace.sous(self.bob.utilisateur, self.comptes.client(self.bob)):
+            bienvenue.ouvrir_questions(["Question tres privee de Bob."], "essai")
+        self.assertNotIn("Question tres privee de Bob.", self.client.get("/profil").text)
+
+    def test_une_question_nee_d_une_offre_s_affiche_aussi(self):
+        """Elles sont 34 en base, genre `offre`, nees des generations. Les
+        filtrer sur le seul genre `profil` en cachait les deux tiers."""
+        from cvgen.app import espace
+
+        with espace.sous(self.alice.utilisateur, self.comptes.client(self.alice)):
+            espace.base().table("question").insert({
+                "utilisateur": self.alice.utilisateur, "genre": "offre",
+                "texte": "Quel volume de dossiers traitais-tu par mois ?",
+                "sujet": "generation"}).execute()
+        self.assertIn("Quel volume de dossiers", self.client.get("/profil").text)
 
     def test_la_visite_se_declenche_a_la_premiere_arrivee(self):
         """C'est le seul ecran d'ou les quatre espaces sont visibles a la fois."""

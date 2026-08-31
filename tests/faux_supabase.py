@@ -88,6 +88,7 @@ class FausseRequete:
         self._filtres: list = []
         self._ordre = None
         self._limite = None
+        self._nie = False
 
     # ------------------------------------------------------------- les verbes
 
@@ -131,7 +132,14 @@ class FausseRequete:
         return self
 
     def is_(self, colonne, valeur):
-        self._filtres.append(("is", colonne, valeur))
+        self._filtres.append(("nis" if self._nie else "is", colonne, valeur))
+        self._nie = False
+        return self
+
+    @property
+    def not_(self):
+        """`not_.is_(colonne, "null")` : la negation porte sur le filtre suivant."""
+        self._nie = True
         return self
 
     def order(self, colonne, desc=False):
@@ -163,6 +171,8 @@ class FausseRequete:
             if genre == "in" and actuelle not in valeur:
                 return False
             if genre == "is" and valeur == "null" and actuelle is not None:
+                return False
+            if genre == "nis" and valeur == "null" and actuelle is None:
                 return False
         return True
 

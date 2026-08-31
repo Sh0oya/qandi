@@ -7,7 +7,11 @@
    quitte jamais la page.
 
    AUCUN <form> QUI POSTE. Meme raison : un formulaire natif recharge, et la
-   reponse du serveur (« il manque ton nom ») arriverait sur une page vide. */
+   reponse du serveur (« il manque ton nom ») arriverait sur une page vide.
+
+   La discussion n'est pas ici : elle vit dans `discussion.js`, parce qu'elle
+   vit aussi dans la page Profil. Les questions ne s'arretent pas au premier
+   jour — chaque generation en produit deux ou trois. */
 (function () {
   "use strict";
 
@@ -37,6 +41,11 @@
       });
     });
   }
+
+  var socleQuestions = racine.querySelector("[data-discussion]");
+  var discussion = socleQuestions
+    ? new window.Qandi.Discussion(socleQuestions, { dire: dire })
+    : null;
 
   /* --------------------------------------------------------- les volets */
 
@@ -86,7 +95,7 @@
       .finally(function () { bouton.disabled = false; });
   }
 
-  /* ------------------------------------------------------------ 2. le CV */
+  /* --------------------------------------------------------- 2. les CV */
 
   var champFichier = document.getElementById("cv-fichier");
   var nomFichier = document.getElementById("cv-nom");
@@ -94,20 +103,34 @@
   var etapeLecture = document.getElementById("cv-etape");
   var sondage = null;
 
+  function choisis() {
+    return (champFichier && champFichier.files) ? Array.prototype.slice.call(champFichier.files) : [];
+  }
+
   if (champFichier) {
     champFichier.addEventListener("change", function () {
-      var f = champFichier.files && champFichier.files[0];
-      if (nomFichier) nomFichier.textContent = f ? f.name : "";
+      var f = choisis();
+      if (nomFichier) {
+        nomFichier.textContent = f.length
+          ? (f.length === 1 ? f[0].name : f.length + " fichiers : " +
+             f.map(function (x) { return x.name; }).join(", "))
+          : "";
+      }
       var b = racine.querySelector('[data-agir="deposer"]');
-      if (b) b.disabled = !f;
+      if (b) {
+        b.disabled = !f.length;
+        b.textContent = f.length > 1 ? "Lire mes " + f.length + " CV" : "Lire mon CV";
+      }
     });
   }
 
   function deposer(bouton) {
-    var f = champFichier && champFichier.files && champFichier.files[0];
-    if (!f) return;
+    var f = choisis();
+    if (!f.length) return;
     var corps = new FormData();
-    corps.append("fichier", f);
+    // MEME NOM DE CHAMP POUR CHAQUE FICHIER : c'est ainsi qu'un multipart porte
+    // une liste, et c'est ce que FastAPI attend derriere `list[UploadFile]`.
+    f.forEach(function (x) { corps.append("fichier", x); });
     bouton.disabled = true;
     dire("");
 
@@ -125,23 +148,29 @@
       .catch(function (e) { dire(e.message); bouton.disabled = false; });
   }
 
-  /* La lecture prend de trente a quatre-vingts secondes. On interroge plutot
-     que de tenir la requete ouverte : un proxy coupe a soixante secondes, et la
-     personne verrait une page qui charge puis une erreur sans explication. */
+  /* Chaque lecture prend de trente a quatre-vingts secondes, et il peut y en
+     avoir dix. On interroge plutot que de tenir la requete ouverte : un proxy
+     coupe a soixante secondes, et la personne verrait une page qui charge puis
+     une erreur sans explication.
+
+     ON ATTEND QUE LA FILE SOIT VIDE, pas que la premiere lecture finisse. Poser
+     les questions apres le premier CV d'un lot de dix, c'est les poser sur un
+     dixieme du parcours — et les reposer ensuite sur les neuf autres. */
   function suivreLaLecture() {
     if (sondage) clearInterval(sondage);
     var debut = Date.now();
     sondage = setInterval(function () {
       fetch("/api/bienvenue/lecture").then(function (r) { return r.json(); })
         .then(function (d) {
-          if (etapeLecture && d.etape) etapeLecture.textContent = d.etape;
+          if (etapeLecture) {
+            etapeLecture.textContent = d.restants > 1
+              ? d.restants + " CV en attente de lecture… " + (d.etape || "")
+              : (d.etape || "lecture en cours…");
+          }
           if (d.pret && !d.en_cours) {
             clearInterval(sondage);
-            // Le volet de relecture est rendu par le serveur : on recharge pour
-            // l'obtenir, en disant ou reprendre.
-            location.href = "/bienvenue#relecture";
             location.reload();
-          } else if (Date.now() - debut > 5 * 60 * 1000) {
+          } else if (Date.now() - debut > 12 * 60 * 1000) {
             clearInterval(sondage);
             dire("la lecture prend anormalement longtemps — recharge la page pour voir où elle en est");
           }
@@ -149,150 +178,7 @@
     }, 3000);
   }
 
-  /* ------------------------------------------------------ 4. la discussion */
-
-  var echange = document.getElementById("echange");
-  var qAttente = document.getElementById("q-attente");
-
-  function repondre(bloc, texte) {
-    var id = bloc.dataset.question;
-    var boutons = bloc.querySelectorAll("button");
-    for (var i = 0; i < boutons.length; i++) boutons[i].disabled = true;
-
-    envoyer("/api/bienvenue/repondre", { id: id, texte: texte })
-      .then(function () {
-        var vue = document.createElement("div");
-        vue.className = "repondue";
-        var q = document.createElement("p");
-        q.className = "repondue__q";
-        q.textContent = bloc.querySelector(".demande__texte").textContent;
-        vue.appendChild(q);
-        if (texte) {
-          var r = document.createElement("p");
-          r.className = "repondue__r";
-          r.textContent = texte;
-          vue.appendChild(r);
-        }
-        bloc.replaceWith(vue);
-        if (!echange.querySelector(".demande")) {
-          dire("Toutes les questions sont traitées. « D’autres questions » pour continuer, ou « J’ai fini ».", false);
-        }
-      })
-      .catch(function (e) {
-        dire(e.message);
-        for (var j = 0; j < boutons.length; j++) boutons[j].disabled = false;
-      });
-  }
-
-  function poserQuestion(q) {
-    var bloc = document.createElement("div");
-    bloc.className = "demande";
-    bloc.dataset.question = q.id || "";
-
-    var texte = document.createElement("p");
-    texte.className = "demande__texte";
-    texte.textContent = q.texte;
-    bloc.appendChild(texte);
-
-    if (q.pourquoi) {
-      var p = document.createElement("p");
-      p.className = "demande__pourquoi";
-      p.textContent = q.pourquoi;
-      bloc.appendChild(p);
-    }
-    if (q.exemple) {
-      var ex = document.createElement("p");
-      ex.className = "demande__exemple";
-      ex.textContent = "Exemple de niveau de détail : " + q.exemple;
-      bloc.appendChild(ex);
-    }
-
-    var zone = document.createElement("textarea");
-    zone.rows = 4;
-    zone.setAttribute("aria-label", "Ta réponse");
-    bloc.appendChild(zone);
-
-    var actions = document.createElement("div");
-    actions.className = "demande__actions";
-    var ok = document.createElement("button");
-    ok.type = "button"; ok.className = "btn btn--plein";
-    ok.dataset.agir = "repondre"; ok.textContent = "Répondre";
-    var passe = document.createElement("button");
-    passe.type = "button"; passe.className = "parcours__sauter";
-    passe.dataset.agir = "passer"; passe.textContent = "Je ne sais pas";
-    actions.appendChild(ok); actions.appendChild(passe);
-    bloc.appendChild(actions);
-
-    echange.appendChild(bloc);
-  }
-
-  function demanderDesQuestions(bouton) {
-    if (bouton) bouton.disabled = true;
-    if (qAttente) qAttente.hidden = false;
-    dire("");
-    envoyer("/api/bienvenue/questions")
-      .then(function (d) {
-        // LES QUESTIONS RENDUES PAR LE SERVEUR N'ONT PAS D'IDENTIFIANT : il est
-        // attribue a l'insertion. On recharge donc pour les recuperer avec le
-        // leur, plutot que d'inventer une correspondance cote client qui se
-        // desynchroniserait au premier double clic.
-        if ((d.questions || []).length) {
-          location.reload();
-          return;
-        }
-        dire(d.suffisant
-          ? "Le modèle estime en savoir assez. Tu peux terminer cette étape."
-          : "Pas de nouvelle question pour l’instant.", false);
-      })
-      .catch(function (e) { dire(e.message); })
-      .finally(function () {
-        if (qAttente) qAttente.hidden = true;
-        if (bouton) bouton.disabled = false;
-      });
-  }
-
-  function finirDiscussion(bouton) {
-    bouton.disabled = true;
-    if (qAttente) { qAttente.hidden = false; }
-    var mot = document.getElementById("q-etape");
-    if (mot) mot.textContent = "rangement de tes réponses dans ton profil…";
-
-    envoyer("/api/bienvenue/verser")
-      .then(function (d) {
-        montrerLeVersement(d);
-        return aller("cible");
-      })
-      .catch(function (e) {
-        dire(e.message);
-        bouton.disabled = false;
-      })
-      .finally(function () { if (qAttente) qAttente.hidden = true; });
-  }
-
-  /* Ce qui n'a pas pu etre etaye s'affiche, il ne disparait pas. Un refus
-     silencieux laisse croire que tout est entre. */
-  function montrerLeVersement(d) {
-    var zone = document.getElementById("verse");
-    if (!zone || !d) return;
-    zone.innerHTML = "";
-    if (!(d.non_etayes || []).length) return;
-    var bloc = document.createElement("div");
-    bloc.className = "refus";
-    var p = document.createElement("p");
-    p.innerHTML = "<strong>" + d.non_etayes.length +
-      " élément(s) n’ont pas rejoint ton profil</strong> : leur citation ne se retrouve pas dans ta réponse.";
-    bloc.appendChild(p);
-    var ul = document.createElement("ul");
-    d.non_etayes.slice(0, 6).forEach(function (x) {
-      var li = document.createElement("li");
-      li.textContent = x;
-      ul.appendChild(li);
-    });
-    bloc.appendChild(ul);
-    zone.appendChild(bloc);
-  }
-
-  /* ------------------------------------------------------------ 5. la cible */
+  /* --------------------------------------------------------- 5. la cible */
 
   function poserCible(bouton, parDefaut) {
     bouton.disabled = true;
@@ -324,16 +210,15 @@
         .then(function () { location.reload(); })
         .catch(function (e) { dire(e.message); b.disabled = false; });
     }
-    if (quoi === "repondre") {
-      var bloc = b.closest(".demande");
-      var zone = bloc.querySelector("textarea");
-      if (!zone.value.trim()) { zone.focus(); return dire("écris quelque chose, ou clique « Je ne sais pas »"); }
-      return repondre(bloc, zone.value.trim());
-    }
-    if (quoi === "passer") return repondre(b.closest(".demande"), "");
-    if (quoi === "plus-de-questions") return demanderDesQuestions(b);
-    if (quoi === "finir-discussion") return finirDiscussion(b);
+    if (quoi === "plus-de-questions") return discussion && discussion.demander(b);
     if (quoi === "sauter-discussion") return aller("cible");
+    if (quoi === "finir-discussion") {
+      if (!discussion) return aller("cible");
+      b.disabled = true;
+      return discussion.verser(b)
+        .then(function () { return aller("cible"); })
+        .catch(function () { b.disabled = false; });
+    }
     if (quoi === "cible") return poserCible(b, false);
     if (quoi === "sauter-cible") return poserCible(b, true);
   });
@@ -341,8 +226,8 @@
   /* Si on arrive sur l'etape discussion sans aucune question ouverte, on en
      demande tout de suite : un ecran vide qui attend un clic ne dit pas qu'il
      attend un clic. */
-  if (racine.dataset.etape === "discussion" && echange &&
-      !echange.querySelector(".demande") && !echange.querySelector(".repondue")) {
-    demanderDesQuestions(null);
+  if (racine.dataset.etape === "discussion" && discussion &&
+      !discussion.restantes() && !racine.querySelector(".repondue")) {
+    discussion.demander(null);
   }
 })();
