@@ -84,12 +84,23 @@ def ligne() -> dict:
     normal — celui d'un compte qui vient d'etre cree.
     """
     base = espace.base()
+    moi = espace.actuel()
+
+    def lire(colonnes: str):
+        # LE FILTRE EST EXPLICITE, ET IL N'EST PAS UN DOUBLON DU RLS. Sous le
+        # client d'une personne, la politique le rend inutile — elle ne rend
+        # deja que ses lignes. Sous la CLE DE SERVICE, que les scripts de
+        # reprise portent legitimement, `limit(1)` sans clause rend la premiere
+        # ligne venue : le profil d'un autre locataire, ecrase juste apres.
+        return base.table("profil").select(colonnes).eq(
+            "utilisateur", moi).limit(1).execute().data
+
     try:
-        lignes = base.table("profil").select(COLONNES).limit(1).execute().data
+        lignes = lire(COLONNES)
     except Exception as exc:                                   # noqa: BLE001
         if "etape_bienvenue" not in str(exc) and "visite_faite" not in str(exc):
             raise
-        lignes = base.table("profil").select(COLONNES_SANS_003).limit(1).execute().data
+        lignes = lire(COLONNES_SANS_003)
     return dict(lignes[0]) if lignes else {}
 
 

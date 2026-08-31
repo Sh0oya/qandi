@@ -35,6 +35,7 @@ from pathlib import Path
 RACINE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(RACINE))
 
+from cvgen.adapters import base                # noqa: E402
 from cvgen.app import comptes as _comptes      # noqa: E402
 from cvgen.app import espace                   # noqa: E402
 from cvgen.app import profile as _profil       # noqa: E402
@@ -63,6 +64,8 @@ def main() -> int:
     parseur.add_argument("--compte", required=True, help="adresse du compte Qandi")
     parseur.add_argument("--vraiment", action="store_true",
                          help="ecrit vraiment (sinon : simulation)")
+    parseur.add_argument("--service", action="store_true",
+                         help="passe par la cle de service au lieu du mot de passe")
     args = parseur.parse_args()
 
     config = load_config()
@@ -70,18 +73,35 @@ def main() -> int:
         print("SUPABASE_URL et SUPABASE_ANON_KEY manquent dans .env")
         return 1
 
-    gestion = _comptes.Comptes(config)
-    try:
-        session = gestion.entrer(
-            args.compte, getpass.getpass(f"mot de passe Qandi pour {args.compte} : "))
-    except _comptes.CompteRefuse as exc:
-        print(f"connexion refusee : {exc}")
-        return 1
+    gestion = None
+    if args.service:
+        # USAGE N. 2 DE LA LISTE ECRITE DANS adapters/base.py : « la reprise des
+        # donnees ». Une migration ponctuelle, lancee a la main, sur un compte
+        # nomme. Le RLS ne s'applique pas — d'ou le filtre explicite que
+        # `profile.ligne()` porte desormais.
+        service = base.service(config)
+        cible = next((u for u in service.auth.admin.list_users()
+                      if (u.email or "").lower() == args.compte.lower()), None)
+        if cible is None:
+            print(f"aucun compte pour {args.compte}")
+            return 1
+        utilisateur, courriel, client = str(cible.id), str(cible.email), service
+    else:
+        gestion = _comptes.Comptes(config)
+        try:
+            session = gestion.entrer(
+                args.compte, getpass.getpass(f"mot de passe Qandi pour {args.compte} : "))
+        except _comptes.CompteRefuse as exc:
+            print(f"connexion refusee : {exc}")
+            return 1
+        utilisateur, courriel, client = (session.utilisateur, session.courriel,
+                                         gestion.client(session))
 
     mode = "ECRITURE" if args.vraiment else "SIMULATION"
-    print(f"\n  {mode} — compte {session.courriel} ({session.utilisateur[:8]}…)")
+    porte = "cle de service" if args.service else "session"
+    print(f"\n  {mode} — compte {courriel} ({utilisateur[:8]}…) via {porte}")
 
-    with espace.sous(session.utilisateur, gestion.client(session)):
+    with espace.sous(utilisateur, client):
         fichier = espace.profil_json()
         corpus_fichier = espace.corpus_txt()
         print(f"  source : {fichier}\n")
@@ -89,14 +109,14 @@ def main() -> int:
         if not fichier.exists():
             print("  aucun profile.json dans l'espace de ce compte.")
             print("  Lance d'abord : python supabase/reprise_fichiers.py --compte … --vraiment")
-            gestion.sortir(session.id)
+            _fermer(gestion, client, args.service)
             return 1
 
         try:
             brut = json.loads(fichier.read_text(encoding="utf-8"))
         except json.JSONDecodeError as exc:
             print(f"  {fichier.name} n'est pas un JSON valide : {exc}")
-            gestion.sortir(session.id)
+            _fermer(gestion, client, args.service)
             return 1
 
         contenu = _profil.filtrer(brut)
@@ -157,8 +177,16 @@ def main() -> int:
         else:
             print("\n  Rien n'a ete ecrit. Relance avec --vraiment.")
 
-    gestion.sortir(session.id)
+    _fermer(gestion, client, args.service)
     return 0
+
+
+def _fermer(gestion, client, par_service: bool) -> None:
+    if par_service:
+        base.fermer(client)
+    elif gestion is not None:
+        for identifiant in list(gestion._sessions):
+            gestion.sortir(identifiant)
 
 
 if __name__ == "__main__":
