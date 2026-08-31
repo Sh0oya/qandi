@@ -130,7 +130,7 @@ test("une capture part sur /api/generer, jamais sur /capture", async () => {
 
   const [envoi] = espion.requetes;
   assert.equal(envoi.url, "http://127.0.0.1:8765/api/generer");
-  assert.equal(envoi.init.headers["X-Qandi-Jeton"], "cle-de-test");
+  assert.equal(envoi.init.headers["X-Qandi-Cle"], "cle-de-test");
 
   // Les cles du corps sont en francais : c'est le contrat de /api/generer.
   const corps = JSON.parse(envoi.init.body);

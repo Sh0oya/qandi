@@ -1,0 +1,173 @@
+"""L'application isole-t-elle vraiment, une fois branchee ?
+
+`verifier_isolation.py` interroge la BASE directement : il prouve que le RLS
+refuse. Celui-ci passe par l'APPLICATION, en HTTP, comme un navigateur — parce
+que c'est la que les fuites vivent reellement. Une base parfaitement isolee ne
+protege de rien si le serveur interroge tout le monde avec la cle de service, ou
+si un ecran affiche un etat garde en memoire.
+
+    python supabase/verifier_application.py --port 8791
+
+Il cree un locataire jetable, entre dans l'application avec, regarde ce qu'il
+voit, et l'efface. Rien n'est ecrit dans les donnees de personne.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import urllib.error
+import urllib.request
+import uuid
+from http.cookiejar import CookieJar
+from pathlib import Path
+
+RACINE = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(RACINE))
+
+from cvgen.adapters import base                # noqa: E402
+from cvgen.settings import load_config         # noqa: E402
+
+
+class Navigateur:
+    """Un client HTTP qui garde ses cookies, comme un vrai."""
+
+    def __init__(self, racine: str) -> None:
+        self.racine = racine.rstrip("/")
+        self.pot = CookieJar()
+        self.ouvreur = urllib.request.build_opener(
+            urllib.request.HTTPCookieProcessor(self.pot),
+            _SansRedirection())
+
+    def demander(self, chemin: str, donnees=None, entetes=None, json_corps=None):
+        url = self.racine + chemin
+        corps = None
+        entetes = dict(entetes or {})
+        if json_corps is not None:
+            corps = json.dumps(json_corps).encode("utf-8")
+            entetes["Content-Type"] = "application/json"
+        elif donnees is not None:
+            corps = urllib.parse.urlencode(donnees).encode("utf-8")
+            entetes["Content-Type"] = "application/x-www-form-urlencoded"
+        requete = urllib.request.Request(url, data=corps, headers=entetes)
+        try:
+            with self.ouvreur.open(requete, timeout=30) as reponse:
+                return reponse.status, reponse.read().decode("utf-8", "replace")
+        except urllib.error.HTTPError as exc:
+            return exc.code, exc.read().decode("utf-8", "replace")
+
+
+class _SansRedirection(urllib.request.HTTPRedirectHandler):
+    """On veut VOIR la redirection, pas la suivre : c'est elle qu'on verifie."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+    def http_error_303(self, req, fp, code, msg, headers):
+        return fp
+
+
+def main() -> int:
+    parseur = argparse.ArgumentParser(description=__doc__)
+    parseur.add_argument("--port", type=int, default=8765)
+    args = parseur.parse_args()
+    racine = f"http://127.0.0.1:{args.port}"
+
+    config = load_config()
+    service = base.service(config)
+
+    courriel = f"essai-appli-{uuid.uuid4().hex[:10]}@exemple.invalid"
+    motdepasse = uuid.uuid4().hex + "Aa1!"
+    intrus = None
+    echecs = 0
+
+    def verifier(quoi: str, condition: bool, detail: str = "") -> None:
+        nonlocal echecs
+        if condition:
+            print(f"    ok   {quoi}" + (f"   ({detail})" if detail else ""))
+        else:
+            echecs += 1
+            print(f"    !!   {quoi}   {detail}")
+
+    try:
+        total = service.table("candidature").select("id", count="exact").execute().count
+        print(f"\n  la base contient {total} candidature(s), toutes a quelqu'un d'autre\n")
+
+        cree = service.auth.admin.create_user({
+            "email": courriel, "password": motdepasse, "email_confirm": True})
+        intrus = cree.user.id
+        print(f"  locataire jetable : {intrus[:8]}…\n")
+
+        print("  Avant d'entrer, l'application ne doit rien laisser voir :")
+        anonyme = Navigateur(racine)
+        for chemin in ("/suivre", "/accueil", "/trouver", "/reglages", "/profil"):
+            code, corps = anonyme.demander(chemin, entetes={"Accept": "text/html"})
+            verifier(f"{chemin:<10} sans session", code in (303, 401), f"{code}")
+        code, corps = anonyme.demander("/api/etat")
+        verifier("/api/etat  rend du JSON, pas une page", code == 401 and "detail" in corps)
+
+        print("\n  Il entre avec son propre compte :")
+        vu = Navigateur(racine)
+        code, corps = vu.demander("/entrer", donnees={"courriel": courriel,
+                                                      "motdepasse": motdepasse})
+        verifier("la connexion aboutit", code == 303, f"{code}")
+        biscuits = [c.name for c in vu.pot]
+        verifier("un cookie de session est pose", "qandi_session" in biscuits, str(biscuits))
+
+        code, corps = vu.demander("/api/etat")
+        verifier("/api/etat repond une fois connecte", code == 200, f"{code}")
+        comptes = json.loads(corps)["comptes"] if code == 200 else {}
+        verifier("il voit ZERO candidature", comptes.get("total") == 0,
+                 f"il en voit {comptes.get('total')} sur les {total} de la base")
+
+        print("\n  Les ecrans repondent, et sont vides :")
+        for chemin in ("/accueil", "/trouver", "/suivre", "/reglages", "/profil"):
+            code, corps = vu.demander(chemin, entetes={"Accept": "text/html"})
+            verifier(f"{chemin:<10} repond 200", code == 200, f"{code}")
+            if code == 200:
+                verifier(f"{chemin:<10} ne montre aucune entreprise connue",
+                         not _fuite(corps, service))
+
+        print("\n  Il ne peut pas agir sur les candidatures d'un autre :")
+        victime = service.table("candidature").select("id").limit(1).execute().data
+        if victime:
+            cible = victime[0]["id"]
+            code, corps = vu.demander("/api/etape",
+                                      json_corps={"cles": [cible], "etape": "offre"})
+            change = json.loads(corps).get("changed") if code == 200 else None
+            verifier("deplacer la carte d'un autre ne change rien", change == 0,
+                     f"code {code}, changed={change}")
+
+            code, corps = vu.demander(f"/debrief/{cible}", entetes={"Accept": "text/html"})
+            verifier("le debrief d'un autre rend 404", code == 404, f"{code}")
+
+            code, corps = vu.demander(f"/fichier?cle={cible}")
+            verifier("le document d'un autre rend 404", code == 404, f"{code}")
+
+        print("\n  Le profil se cree tout seul a la premiere requete authentifiee :")
+        sien = service.table("profil").select("utilisateur").eq(
+            "utilisateur", intrus).execute().data
+        verifier("une ligne de profil existe", len(sien) == 1,
+                 "c'est ce que 001_socle.sql confie au serveur faute de trigger")
+
+        print("\n  " + ("DES FUITES ONT ETE TROUVEES" if echecs
+                        else "Aucune fuite. L'application isole ce que la base isole."))
+        return 1 if echecs else 0
+
+    finally:
+        if intrus:
+            service.auth.admin.delete_user(intrus)
+            print(f"\n  locataire jetable efface : {intrus[:8]}…")
+        base.fermer(service)
+
+
+def _fuite(page: str, service) -> bool:
+    """Un nom d'entreprise d'un autre locataire apparait-il dans la page ?"""
+    noms = {str(l.get("entreprise") or "").strip()
+            for l in service.table("candidature").select("entreprise").limit(200)
+            .execute().data}
+    return any(nom and len(nom) > 3 and nom in page for nom in noms)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

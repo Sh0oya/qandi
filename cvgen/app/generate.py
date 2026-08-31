@@ -13,7 +13,8 @@ from cvgen.adapters import vault as obsidian
 from cvgen.core.render import docx as render_docx
 from cvgen.core.render import pdf as render_pdf
 from cvgen.app import profile as sources
-from cvgen.settings import Config, OUT_DIR
+from cvgen.settings import Config
+from cvgen.app import espace
 from cvgen.core.prompt import build_system_prompt, build_user_prompt
 from cvgen.core.cv.contract import CV_SCHEMA, ContentError, validate
 from cvgen.core.text import clean_scrape, slugify
@@ -192,7 +193,7 @@ def generate(offer_text: str, offer_url: str, config: Config, log: Logger = prin
     language = result.get("language", "fr")
     day = datetime.now().strftime("%Y-%m-%d")
     stamp = datetime.now().strftime("%H%M%S")
-    folder = OUT_DIR / day
+    folder = espace.sortie() / day
     base = (
         f"CV_{slugify(header['name'], 20)}_{slugify(result.get('company', ''), 24)}"
         f"_{slugify(result.get('job_title', ''), 28)}"
@@ -295,28 +296,40 @@ def read_offers_from_file(path: Path) -> list[tuple[str, str]]:
     return offers
 
 
-def _rattacher(result: dict, report: dict, pdf_path: Path, offer_url: str) -> None:
-    """Cree ou complete la candidature correspondant au CV qui vient d'etre produit.
+def _rattacher(result: dict, report: dict, pdf_path: Path, offer_url: str) -> str:
+    """Cree ou complete la candidature du CV qui vient d'etre produit, et range
+    le document dans le stockage du locataire.
 
-    On rapproche par URL d'offre quand elle existe : c'est le seul lien fiable entre
-    une annonce reperee et le document qu'elle a fait naitre. Sans URL — offre collee
-    a la main — la candidature est creee de toutes pieces, ce qui est correct : elle
-    existe bel et bien.
+    On rapproche par URL d'offre quand elle existe : c'est le seul lien fiable
+    entre une annonce reperee et le document qu'elle a fait naitre. Sans URL —
+    offre collee a la main — la candidature est creee de toutes pieces, ce qui
+    est correct : elle existe bel et bien.
+
+    L'ORDRE N'EST PAS ARBITRAIRE. La ligne est ecrite d'abord, SANS document :
+    c'est elle qui donne l'uuid, et l'uuid est le nom de l'objet dans le bucket.
+    Le document est ensuite televerse sous `<uid>/<uuid>.pdf`, et seulement alors
+    la ligne apprend qu'elle en a un. Une generation interrompue au milieu laisse
+    donc une candidature sans document — ce que le modele sait representer depuis
+    le debut — et jamais une ligne qui promet un fichier absent.
+
+    LE NOM LISIBLE NE VOYAGE PAS DANS LA CLE. Le fichier local garde son nom
+    parle (`CV_prenom_nom_entreprise.pdf`) parce qu'il sert a la piece jointe et
+    a la note Obsidian ; la cle de stockage, elle, ne porte que des uuid. Sortir
+    le patronyme des identifiants n'aurait servi a rien s'il etait reste dans un
+    chemin qui voyage dans les URL signees.
     """
     from . import applications as apps
+    from . import tracking
 
-    cle = pdf_path.relative_to(OUT_DIR).as_posix()
     traj = result.get("trajectory") or {}
-    toutes = apps.load()
     cible = None
     if offer_url:
-        cible = next((a for a in toutes if a.url == offer_url and not a.has_document), None)
+        cible = next((a for a in apps.load()
+                      if a.url == offer_url and not a.has_document), None)
     if cible is None:
-        cible = apps.Application(id=cle, url=offer_url, source="genere")
-        toutes.append(cible)
+        cible = apps.Application(id="", url=offer_url, source="genere")
 
-    cible.document_key = cle
-    cible.generated_at = datetime.now().isoformat(timespec="seconds")
+    cible.generated_at = datetime.now().astimezone().isoformat(timespec="seconds")
     cible.company = str(result.get("company") or cible.company)
     cible.job_title = str(result.get("job_title") or cible.job_title)
     cible.location = str(result.get("location") or cible.location)
@@ -332,8 +345,44 @@ def _rattacher(result: dict, report: dict, pdf_path: Path, offer_url: str) -> No
     cible.trims = [str(t) for t in (report.get("trims") or [])]
     cible.matched_keywords = [str(x) for x in (result.get("matched_keywords") or [])]
     cible.missing_requirements = [str(x) for x in (result.get("missing_requirements") or [])]
-    cible.missing_info = [str(x) for x in (result.get("missing_info") or [])]
     cible.exclusion_warning = str(result.get("exclusion_warning") or "")
     cible.application_contact = str(result.get("application_contact") or "")
     cible.cover_letter = str(result.get("cover_letter") or "")
-    apps.save(toutes)
+
+    enregistree = apps.upsert(cible)
+    cle = tracking.televerser(enregistree.id, pdf_path.read_bytes(), "pdf")
+    apps.mettre_a_jour(enregistree.id, {"document_cle": cle})
+
+    # Les trous releves par le modele deviennent des questions, dans leur propre
+    # table. Un tableau de chaines sur la candidature ne savait porter ni le
+    # genre du trou, ni sa reponse, ni sa date — et c'est ce qui rendait les 97
+    # entrees existantes non dedoublonnables.
+    _verser_les_questions(enregistree.id, result.get("missing_info") or [])
+    return enregistree.id
+
+
+# La consigne anti-injection ecrit dans `missing_info` quand elle n'a rien
+# trouve. Deux entrees de la base disent seulement « aucune instruction suspecte
+# detectee » : un non-evenement qui occupait une place dans une file de dix.
+_NON_EVENEMENTS = ("aucune instruction", "aucune injection", "rien de suspect",
+                   "pas d'instruction", "non detecte")
+
+
+def _verser_les_questions(candidature_id: str, questions) -> None:
+    from . import espace as _espace
+
+    lignes = []
+    for brut in questions:
+        texte = str(brut or "").strip()
+        if not texte or any(m in texte.lower() for m in _NON_EVENEMENTS):
+            continue
+        lignes.append({
+            "utilisateur": _espace.actuel(), "candidature": candidature_id,
+            "genre": "offre", "texte": texte[:2000], "sujet": "generation",
+        })
+    if not lignes:
+        return
+    try:
+        _espace.base().table("question").insert(lignes).execute()
+    except Exception:              # noqa: BLE001 — une question perdue ne perd pas le CV
+        pass

@@ -164,39 +164,65 @@
           </div>
         {% endif %}
 
-        {% if jeton_masque %}
-          <div class="paires__ligne">
-            <dt>Jeton</dt>
-            <dd>
-              <div class="jeton">
-                <span class="valeur mono" aria-label="Jeton, masqué">{{ jeton_masque }}</span>
-                {#
-                  Les deux boutons restent visibles et restent inertes : cette page
-                  ne reçoit que la forme masquée du jeton. C'est délibéré, et
-                  l'avertissement juste dessous dit pourquoi.
-                #}
-                <button type="button" class="btn btn--contour" disabled aria-describedby="jeton-note">Afficher</button>
-                <button type="button" class="btn btn--contour" disabled aria-describedby="jeton-note">Copier</button>
-              </div>
-              <p class="paires__detail" id="jeton-note">Cette page ne reçoit que la forme masquée&nbsp;:
-                 elle ne peut ni afficher ni copier le jeton en clair.</p>
+        <div class="paires__ligne">
+          <dt>Clé</dt>
+          <dd>
+            {#
+              Ce qui a change ici, et pourquoi. L'ancienne version affichait le
+              JETON DU SERVEUR, masque, avec deux boutons inertes et un
+              avertissement expliquant que qui l'a lit tous les CV. C'etait vrai,
+              et c'etait le probleme : il n'y avait qu'un secret pour tout.
 
-              <div class="garde">
-                <svg width="19" height="19" viewBox="0 0 20 20" fill="none" stroke="currentColor"
-                     stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="M2.4 10S5.4 4.6 10 4.6 17.6 10 17.6 10 14.6 15.4 10 15.4 2.4 10 2.4 10Z"></path>
-                  <circle cx="10" cy="10" r="2.4"></circle>
-                </svg>
-                <div>
-                  <p>Ce jeton donne un accès en lecture à <strong>tous les CV générés</strong>&nbsp;:
-                     qui l’a, les a.</p>
-                  <p>Et cet onglet finit ouvert pendant un partage d’écran. C’est pour ça qu’il
-                     reste masqué ici.</p>
-                </div>
+              La cle d'extension ne donne rien de tout ca. Elle met une capture
+              en file, et c'est tout. Elle se refait en un clic — ce qui invalide
+              la precedente — sans deconnecter le moindre onglet.
+            #}
+            <div class="jeton" id="cle-etat">
+              {% if cle_extension.existe %}
+                <span class="valeur mono" aria-label="Clé active">•••••••••••• active</span>
+                <button type="button" class="btn btn--contour" id="cle-refaire">Refaire</button>
+                <button type="button" class="btn btn--terre" id="cle-revoquer">Révoquer</button>
+              {% else %}
+                <span class="valeur">Aucune clé</span>
+                <button type="button" class="btn btn--plein" id="cle-refaire">Créer une clé</button>
+              {% endif %}
+            </div>
+
+            {#
+              La cle en clair n'apparait QUE dans ce bloc, apres emission, et
+              seulement dans cette page-ci : elle n'est pas relisible ensuite. Le
+              serveur n'en garde qu'une empreinte SHA-256 — une cle stockee en
+              clair est un mot de passe stocke en clair sous un autre nom.
+            #}
+            <div class="jeton hors-vue" id="cle-neuve" aria-live="polite">
+              <span class="valeur mono" id="cle-valeur"></span>
+              <button type="button" class="btn btn--contour" id="cle-copier">Copier</button>
+            </div>
+
+            <p class="paires__detail" id="cle-note">
+              {% if cle_extension.existe %}
+                Émise le {{ cle_extension.emise_le or '—' }}.
+                {% if cle_extension.vue_le %}Dernière capture le {{ cle_extension.vue_le }}.
+                {% else %}Jamais utilisée pour l’instant.{% endif %}
+              {% else %}
+                À coller dans les options de l’extension. Elle ne s’affiche qu’une fois.
+              {% endif %}
+            </p>
+
+            <div class="garde">
+              <svg width="19" height="19" viewBox="0 0 20 20" fill="none" stroke="currentColor"
+                   stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M10 2.6 3.4 5.4v4.2c0 3.4 2.7 6.5 6.6 7.8 3.9-1.3 6.6-4.4 6.6-7.8V5.4Z"></path>
+                <path d="M10 8.4v3"></path><path d="M10 13.4h.01"></path>
+              </svg>
+              <div>
+                <p>Cette clé <strong>ne remplace pas ta session</strong>&nbsp;: elle ne sait
+                   que mettre une offre en file, et rien lire.</p>
+                <p>Une seule clé vive à la fois. En refaire une invalide l’ancienne.</p>
               </div>
-            </dd>
-          </div>
-        {% endif %}
+            </div>
+          </dd>
+        </div>
 
       </dl>
     </div>
@@ -243,4 +269,5 @@
 
 {% block scripts %}
 <script src="/static/depot.js" defer></script>
+<script src="/static/cle.js" defer></script>
 {% endblock %}

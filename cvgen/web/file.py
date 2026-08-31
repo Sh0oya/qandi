@@ -3,6 +3,28 @@
 Elle etait melee a la boucle de routes de l'ancien serveur. Ici c'est un module
 a part, que l'interface interroge et ne connait que par son instantane.
 
+CHAQUE TRAVAIL PORTE SON PROPRIETAIRE, ET C'EST NEUF. La file etait un objet
+unique : une seule liste d'attente, un seul historique, un seul etat de veille.
+Le fil d'activite de l'accueil aurait montre a B les entreprises et les
+intitules des offres de A — nom de societe, poste vise, notes. Aucune
+disposition de repertoires ne corrigeait ca, parce que rien de tout cela n'etait
+sur le disque : c'etait de la memoire partagee.
+
+Trois choses en decoulent :
+
+    - `ajouter()` refuse un travail sans locataire. Pas de valeur par defaut :
+      un oubli devient un plantage a la mise en file, jamais une fuite ;
+    - `instantane(uid)` exige lui aussi un locataire et ne rend que ce qui lui
+      appartient — file, actif, attente, historique et veille ;
+    - le worker repose le contexte du locataire avant chaque travail.
+      `contextvars` ne traverse pas un `threading.Thread` : sans ce geste, la
+      generation lirait le profil de personne et ecrirait dans le vide.
+
+UN SEUL WORKER, ET C'EST TOUJOURS VOULU. Une generation a la fois pour tout le
+monde : elles appellent le meme moteur paye a l'appel, et les paralleliser
+multiplie la facture avant de multiplier le debit. La file est donc partagee
+alors que sa VUE ne l'est pas.
+
 Trois garanties portees par ce fichier, chacune payee par un incident :
 
 1. Le worker ne meurt jamais. S'il levait, le serveur continuerait d'accepter
@@ -21,9 +43,14 @@ import threading
 import time
 from datetime import datetime
 
+from cvgen.app import espace
 from cvgen.app import prescore
 from cvgen.app import watch as veille
 from cvgen.app.generate import generate
+
+
+class SansLocataire(RuntimeError):
+    """Un travail est arrive sans proprietaire, ou son proprietaire n'a plus de session."""
 
 
 def dire(*morceaux: object) -> None:
@@ -38,6 +65,9 @@ def dire(*morceaux: object) -> None:
     flux.flush()
 
 
+VEILLE_AU_REPOS = {"tourne": False, "ligne": "", "trouvees": 0}
+
+
 class File:
     def __init__(self) -> None:
         self.jobs: "queue.Queue[dict]" = queue.Queue()
@@ -46,19 +76,38 @@ class File:
         self.actif: dict | None = None
         self.attente: list[dict] = []
         self.historique: list[dict] = []
-        self.veille = {"tourne": False, "ligne": "", "trouvees": 0}
+        # Un etat de veille PAR LOCATAIRE : « une passe tourne deja » ne doit
+        # pas empecher quelqu'un d'autre de lancer la sienne.
+        self.veilles: dict[str, dict] = {}
+        # Comment obtenir un client de base pour un locataire donne. Branche au
+        # demarrage par `demarrer_le_worker` ; sans lui, le worker ne peut rien
+        # ecrire et le dit plutot que d'echouer en silence.
+        self.comptes = None
+
+    def brancher(self, comptes) -> None:
+        self.comptes = comptes
+
+    def veille_de(self, utilisateur: str) -> dict:
+        return self.veilles.get(utilisateur) or dict(VEILLE_AU_REPOS)
 
     # ------------------------------------------------------------- la file
 
     def ajouter(self, charge: dict) -> int:
+        """Met un travail en file. LE PROPRIETAIRE EST OBLIGATOIRE.
+
+        `espace.valide` refuse tout ce qui n'a pas la forme d'un uuid : un
+        travail sans locataire, ou avec un locataire fabrique, ne rentre pas.
+        """
+        utilisateur = espace.valide(str(charge.get("utilisateur") or ""))
         with self.verrou:
             self.compteur += 1
             ident = self.compteur
             self.attente.append({
                 "id": ident,
+                "utilisateur": utilisateur,
                 "libelle": (charge.get("titre") or charge.get("url") or "offre")[:110],
             })
-        self.jobs.put({"id": ident, **charge})
+        self.jobs.put({**charge, "id": ident, "utilisateur": utilisateur})
         return ident
 
     def _demarrer(self, job: dict) -> None:
@@ -66,6 +115,7 @@ class File:
             self.attente = [a for a in self.attente if a["id"] != job["id"]]
             self.actif = {
                 "id": job["id"],
+                "utilisateur": job.get("utilisateur", ""),
                 "libelle": (job.get("titre") or job.get("url") or "offre")[:110],
                 "etape": "démarrage",
                 "depuis": time.time(),
@@ -86,26 +136,59 @@ class File:
         with self.verrou:
             self.actif = None
 
-    def _noter(self, entree: dict) -> None:
+    def _noter(self, entree: dict, utilisateur: str = "") -> None:
         with self.verrou:
             entree["quand"] = datetime.now().strftime("%H:%M")
+            entree["utilisateur"] = utilisateur or entree.get("utilisateur", "")
             self.historique.append(entree)
-            del self.historique[:-30]
+            # L'historique est global mais borne PAR LOCATAIRE : trente entrees
+            # au total, c'etait trente pour tout le monde — le onzieme locataire
+            # effacait le fil du premier.
+            garde: dict[str, int] = {}
+            filtre = []
+            for item in reversed(self.historique):
+                cle = str(item.get("utilisateur", ""))
+                garde[cle] = garde.get(cle, 0) + 1
+                if garde[cle] <= 30:
+                    filtre.append(item)
+            self.historique = list(reversed(filtre))
 
-    def instantane(self) -> dict:
-        """Ce que l'interface affiche. Aucune duree estimee : la generation va de
-        cinquante secondes a six minutes, une jauge chiffree mentirait."""
+    def instantane(self, utilisateur: str) -> dict:
+        """Ce que l'interface affiche, POUR CE LOCATAIRE ET LUI SEUL.
+
+        Aucune duree estimee : la generation va de cinquante secondes a six
+        minutes, une jauge chiffree mentirait.
+
+        `en_file` compte ce que CETTE personne attend, pas la profondeur de la
+        file globale — sinon le nombre affiche renseigne sur l'activite des
+        autres. Ce qui tourne pour quelqu'un d'autre se voit quand meme, mais
+        sans un mot de son contenu : `occupee` dit qu'il faut patienter, et rien
+        de plus.
+        """
+        a_moi = espace.valide(utilisateur)
         with self.verrou:
             actif = dict(self.actif) if self.actif else None
+            occupee_par_un_autre = bool(actif) and actif.get("utilisateur") != a_moi
+            if actif is not None and occupee_par_un_autre:
+                actif = None
             if actif:
+                actif.pop("utilisateur", None)
                 ecoule = int(time.time() - actif.pop("depuis"))
                 actif["ecoule"] = f"{ecoule // 60}:{ecoule % 60:02d}"
+            attente = [dict(a) for a in self.attente if a.get("utilisateur") == a_moi]
+            for a in attente:
+                a.pop("utilisateur", None)
+            recents = [dict(h) for h in self.historique
+                       if h.get("utilisateur") == a_moi][-8:][::-1]
+            for r in recents:
+                r.pop("utilisateur", None)
             return {
-                "en_file": self.jobs.qsize(),
+                "en_file": len(attente) + (1 if actif else 0),
                 "actif": actif,
-                "attente": list(self.attente),
-                "recents": self.historique[-8:][::-1],
-                "veille": dict(self.veille),
+                "occupee": occupee_par_un_autre,
+                "attente": attente,
+                "recents": recents,
+                "veille": self.veille_de(a_moi),
             }
 
     # ------------------------------------------------------------ le worker
@@ -145,13 +228,13 @@ class File:
                 "id": job["id"], "ok": True,
                 "entreprise": r.get("company"), "intitule": r.get("job_title"),
                 "note": r.get("match_score"), "courriel": issue.get("mail"),
-            })
+            }, utilisateur)
         except Exception as exc:  # noqa: BLE001 — on remonte le message, pas la charge
             # La premiere ligne porte le motif : c'est elle qui s'affiche.
             premiere = str(exc).splitlines()[0] if str(exc) else exc.__class__.__name__
             dire(f"  job {job['id']} | ECHEC : {premiere}")
             self._noter({"id": job["id"], "ok": False, "erreur": premiere,
-                         "libelle": libelle[:70]})
+                         "libelle": libelle[:70]}, utilisateur)
         finally:
             self._finir()
 
@@ -162,6 +245,7 @@ class File:
         from cvgen.app import depot as lecture
 
         nom = job.get("titre") or "cv"
+        utilisateur = str(job.get("utilisateur") or "")
         try:
             trace("lecture du CV")
             propose = lecture.analyser(job.get("texte", ""), config)
@@ -180,12 +264,12 @@ class File:
                 "resume": f"CV lu — {experiences} expérience(s), {questions} question(s)",
                 "detail": f"{douteux} élément(s) sans citation vérifiable" if douteux else "",
                 "chemin": str(chemin),
-            })
+            }, utilisateur)
         except Exception as exc:  # noqa: BLE001 — le worker ne meurt jamais
             premiere = str(exc).splitlines()[0] if str(exc) else exc.__class__.__name__
             dire(f"  job {job['id']} | ECHEC : {premiere}")
             self._noter({"id": job["id"], "ok": False, "type": "depot",
-                         "erreur": premiere, "libelle": nom[:70]})
+                         "erreur": premiere, "libelle": nom[:70]}, utilisateur)
         finally:
             self._finir()
 
@@ -203,77 +287,87 @@ class File:
 
     # ------------------------------------------------------------ la veille
 
-    def lancer_veille(self) -> bool:
+    def _poser_veille(self, utilisateur: str, etat: dict) -> None:
         with self.verrou:
-            if self.veille["tourne"]:
+            self.veilles[utilisateur] = etat
+
+    def lancer_veille(self, utilisateur: str, client) -> bool:
+        with self.verrou:
+            if self.veille_de(utilisateur)["tourne"]:
                 return False
-            self.veille = {"tourne": True, "ligne": "démarrage", "trouvees": 0}
+            self.veilles[utilisateur] = {"tourne": True, "ligne": "démarrage",
+                                         "trouvees": 0}
 
         def fond() -> None:
             def trace(message: str) -> None:
                 dire(f"  veille | {message}")
                 with self.verrou:
-                    self.veille["ligne"] = str(message)[:120]
-            try:
-                offres = veille.run(log=trace)
-                veille.save(offres)
-                with self.verrou:
-                    self.veille = {"tourne": False, "trouvees": len(offres),
-                                   "ligne": f"{len(offres)} offres retenues"}
-            except Exception as exc:  # noqa: BLE001 — la veille ne tue pas le serveur
-                premiere = str(exc).splitlines()[0] if str(exc) else exc.__class__.__name__
-                dire(f"  veille | ECHEC : {premiere}")
-                with self.verrou:
-                    self.veille = {"tourne": False, "trouvees": 0,
-                                   "ligne": f"échec : {premiere}"}
+                    self.veilles[utilisateur]["ligne"] = str(message)[:120]
+            # Le thread nait sans contexte : il le pose lui-meme, avec le client
+            # de la personne qui a lance la passe.
+            with espace.sous(utilisateur, client):
+                try:
+                    offres = veille.run(log=trace)
+                    veille.save(offres)
+                    self._poser_veille(utilisateur, {
+                        "tourne": False, "trouvees": len(offres),
+                        "ligne": f"{len(offres)} offres retenues"})
+                except Exception as exc:  # noqa: BLE001 — la veille ne tue pas le serveur
+                    premiere = str(exc).splitlines()[0] if str(exc) else exc.__class__.__name__
+                    dire(f"  veille | ECHEC : {premiere}")
+                    self._poser_veille(utilisateur, {
+                        "tourne": False, "trouvees": 0, "ligne": f"échec : {premiere}"})
 
         threading.Thread(target=fond, daemon=True).start()
         return True
 
-    def evaluer(self, config) -> tuple[bool, str]:
+    def evaluer(self, config, utilisateur: str, client) -> tuple[bool, str]:
         """Note les offres pas encore evaluees, par ordre de pertinence."""
         with self.verrou:
-            if self.veille["tourne"]:
+            if self.veille_de(utilisateur)["tourne"]:
                 return False, "une passe tourne déjà"
-            if self.actif or self.jobs.qsize():
-                message = "un CV est en cours, relance l’évaluation après"
-                self.veille = {"tourne": False, "trouvees": 0, "ligne": message}
-                return False, message
-            self.veille = {"tourne": True, "ligne": "pré-évaluation", "trouvees": 0}
+        if self._occupee_pour(utilisateur):
+            message = "un CV est en cours, relance l’évaluation après"
+            self._poser_veille(utilisateur,
+                               {"tourne": False, "trouvees": 0, "ligne": message})
+            return False, message
+        self._poser_veille(utilisateur,
+                           {"tourne": True, "ligne": "pré-évaluation", "trouvees": 0})
 
         def fond() -> None:
-            reste = veille.pending_prescore()
-            reste.sort(key=lambda o: -int(o.get("score") or 0))
-            faites = 0
-            try:
-                for i, donnees in enumerate(reste, start=1):
-                    etiquette = f"{donnees.get('company', '?')} — {donnees.get('title', '')}"[:70]
-                    with self.verrou:
-                        self.veille["ligne"] = f"{i}/{len(reste)} : {etiquette}"
-                    dire(f"  évaluation | {i}/{len(reste)} {etiquette}")
-                    try:
-                        connus = set(veille.Offer.__dataclass_fields__)
-                        offre = veille.Offer(**{k: v for k, v in donnees.items() if k in connus})
-                        texte = veille.fetch_description(offre)
-                        if len(texte.strip()) < 200:
-                            veille.update(offre.id, {"verdict": "description trop courte"})
-                            continue
-                        note = prescore.evaluate(texte, config)
-                        veille.update(offre.id, {
-                            "match_estimate": note["match_estimate"],
-                            "trajectory_estimate": note["trajectory_estimate"],
-                            "verdict": note["verdict"],
-                            "apports": note["apports"],
-                            "impasses": note["impasses"],
-                        })
-                        faites += 1
-                    except Exception as exc:  # noqa: BLE001 — une offre ratee n'arrete pas la passe
-                        premiere = str(exc).splitlines()[0] if str(exc) else exc.__class__.__name__
-                        dire(f"  évaluation | échec sur {etiquette} : {premiere}")
-            finally:
-                with self.verrou:
-                    self.veille = {"tourne": False, "trouvees": faites,
-                                   "ligne": f"{faites} offre(s) évaluée(s)"}
+            with espace.sous(utilisateur, client):
+                faites = 0
+                try:
+                    reste = veille.pending_prescore()
+                    reste.sort(key=lambda o: -int(o.get("score") or 0))
+                    for i, donnees in enumerate(reste, start=1):
+                        etiquette = f"{donnees.get('company', '?')} — {donnees.get('title', '')}"[:70]
+                        with self.verrou:
+                            self.veilles[utilisateur]["ligne"] = f"{i}/{len(reste)} : {etiquette}"
+                        dire(f"  évaluation | {i}/{len(reste)} {etiquette}")
+                        try:
+                            connus = set(veille.Offer.__dataclass_fields__)
+                            offre = veille.Offer(**{k: v for k, v in donnees.items() if k in connus})
+                            texte = veille.fetch_description(offre)
+                            if len(texte.strip()) < 200:
+                                veille.update(offre.id, {"verdict": "description trop courte"})
+                                continue
+                            note = prescore.evaluate(texte, config)
+                            veille.update(offre.id, {
+                                "match_estimate": note["match_estimate"],
+                                "trajectory_estimate": note["trajectory_estimate"],
+                                "verdict": note["verdict"],
+                                "apports": note["apports"],
+                                "impasses": note["impasses"],
+                            })
+                            faites += 1
+                        except Exception as exc:  # noqa: BLE001 — une offre ratee n'arrete pas la passe
+                            premiere = str(exc).splitlines()[0] if str(exc) else exc.__class__.__name__
+                            dire(f"  évaluation | échec sur {etiquette} : {premiere}")
+                finally:
+                    self._poser_veille(utilisateur, {
+                        "tourne": False, "trouvees": faites,
+                        "ligne": f"{faites} offre(s) évaluée(s)"})
 
         threading.Thread(target=fond, daemon=True).start()
         return True, "évaluation lancée"
@@ -282,6 +376,13 @@ class File:
 file = File()
 
 
-def demarrer_le_worker(config) -> None:
-    """Un seul worker : une generation a la fois, comme avant."""
+def demarrer_le_worker(config, comptes=None) -> None:
+    """Un seul worker : une generation a la fois, comme avant.
+
+    `comptes` lui donne de quoi retrouver le client de base d'un locataire. Sans
+    lui, chaque travail echoue avec une phrase explicite plutot que d'ecrire
+    quelque part au hasard.
+    """
+    if comptes is not None:
+        file.brancher(comptes)
     threading.Thread(target=file.travailler, args=(config,), daemon=True).start()

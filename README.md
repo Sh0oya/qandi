@@ -73,21 +73,28 @@ cvgen.bat
 ```
 
 C'est tout. Le lanceur vérifie Python, installe les dépendances au premier lancement,
-construit le corpus s'il manque, affiche le diagnostic, démarre le serveur et ouvre le
-tableau de bord dans ton navigateur avec le token déjà dans l'URL. Fermer la fenêtre
-arrête le serveur.
+démarre le serveur et ouvre l'écran de connexion. Fermer la fenêtre arrête le serveur.
 
-Le tableau de bord centralise tout, en quatre onglets :
+**Il faut un compte.** Depuis le 31 août 2026, Qandi est multi-locataire : il n'y a plus
+de jeton unique affiché au démarrage, il y a des comptes. Le premier écran propose d'en
+créer un. Ce que ça change, concrètement :
 
-| Onglet | Ce que tu y fais |
-|---|---|
-| Veille | Lances un scan LinkedIn sur tes intitulés cibles, tries les résultats, génères un CV en un clic |
-| Nouvelle offre | Colles le texte d'une offre et lances la génération, sans passer par Chrome ni par le terminal |
-| File | Suis le job en cours en direct : étape, temps écoulé, barre de progression, file d'attente, derniers traitements |
-| Candidatures | Relis tout, coches, valides ou écartes en lot, ouvres les PDF, copies les lettres |
-| Configuration | Vois d'un coup l'état du moteur, de l'auth, du corpus, du mail, du vault, et récupères le token de l'extension |
+- ton profil, tes offres, tes CV et tes documents n'appartiennent qu'à ton compte, et
+  ce n'est pas une promesse de code : c'est Postgres qui refuse (`row level security`) ;
+- le navigateur ne reçoit **jamais** de jeton, seulement un identifiant de session
+  opaque dans un cookie `httponly`, qui meurt à la déconnexion ;
+- l'extension a sa **propre clé**, révocable seule, qui ne sait faire qu'une chose :
+  mettre une offre en file.
 
-Thème clair et sombre selon ton système.
+Configuration requise dans `.env` : `SUPABASE_URL`, `SUPABASE_ANON_KEY` et
+`SUPABASE_SERVICE_KEY` — voir `.env.example`. Le schéma est dans `supabase/`.
+
+Le tableau de bord tient en quatre onglets : **Accueil**, **Trouver**, **Suivre**,
+**Réglages**. Thème clair et sombre, au choix.
+
+> ⚠️ La suite de ce README décrit encore l'ancienne interface à sept onglets et le
+> chemin par jeton. Elle n'a pas été réécrite après la refonte : ce qui suit est juste
+> sur le fond — la veille, le tri, la notation, les coûts — et périmé sur les gestes.
 
 ### La veille
 
@@ -147,10 +154,15 @@ il n'est jamais envoyé au modèle.
 Charge l'extension une fois, `chrome://extensions` → mode développeur → « Charger
 l'extension non empaquetée » → dossier `extension/`.
 
-Ouvre ses réglages et clique **Connecter à Qandi** : l'extension va chercher la clé dans
-un onglet Qandi où tu es déjà authentifié, par un appel de même origine. Elle ne transite
-donc ni par le presse-papier ni par l'écran — l'ancienne version demandait de recopier un
-jeton depuis un terminal, parce que `/reglages` le masque volontairement.
+Ouvre ses réglages et clique **Connecter à Qandi** : l'extension va chercher une clé dans
+un onglet Qandi où tu es déjà connecté, par un appel de même origine. Elle ne transite
+donc ni par le presse-papier ni par l'écran.
+
+**Cette clé n'est pas ta session**, et c'est le point. Elle ne sait que mettre une
+capture en file — elle ne lit aucun CV, aucun profil, aucune candidature. Une seule clé
+vive par compte : en refaire une invalide l'ancienne, et la révoquer depuis Réglages ne
+déconnecte aucun onglet. Le serveur n'en garde qu'une empreinte SHA-256, donc elle ne
+s'affiche qu'une fois, à sa création.
 
 Ensuite, `cvgen.bat` lancé, tu es sur une offre Welcome to the Jungle, Lever, Ashby,
 Greenhouse, une page carrière ou n'importe quelle page.

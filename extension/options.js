@@ -1,14 +1,21 @@
 /**
  * Qandi Capture — les reglages.
  *
- * L'ancienne page demandait de coller un jeton copie depuis un terminal. C'etait
- * le seul chemin possible : /reglages masque volontairement le jeton cote
- * serveur, parce que cet onglet finit ouvert pendant un partage d'ecran.
- *
- * Ici la cle est allee CHERCHER dans un onglet Qandi ou l'utilisateur est deja
- * authentifie. Le script injecte fait un appel de MEME ORIGINE vers
+ * La cle est allee CHERCHER dans un onglet Qandi ou l'utilisateur est deja
+ * connecte. Le script injecte fait un appel de MEME ORIGINE vers
  * /api/extension/cle : le cookie de session part avec, le serveur rend la cle,
  * et le secret ne passe jamais par le presse-papier ni par l'ecran.
+ *
+ * CE QU'ELLE RECUPERE A CHANGE DE NATURE, ET C'EST LE POINT. Avant, c'etait le
+ * JETON DU SERVEUR : le meme pour tout le monde, valable partout, et qui
+ * donnait acces a tous les CV generes. Maintenant c'est une cle d'extension,
+ * propre a un compte, qui ne sait faire qu'une chose — mettre une capture en
+ * file — et qui se revoque sans deconnecter le moindre onglet.
+ *
+ * DEMANDER LA CLE, C'EST EN FABRIQUER UNE NEUVE. Le serveur n'en garde qu'une
+ * empreinte : il ne peut donc pas re-servir la precedente, il en emet une autre
+ * et invalide l'ancienne. Une seule cle vive par compte, quel que soit l'endroit
+ * d'ou on la demande.
  */
 
 const $ = (s) => document.querySelector(s);

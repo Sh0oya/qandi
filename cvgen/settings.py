@@ -2,19 +2,19 @@
 from __future__ import annotations
 
 import os
-import secrets
 from dataclasses import dataclass
 from pathlib import Path
 
 from dotenv import load_dotenv
 
 ROOT = Path(__file__).resolve().parent.parent
-PROFILE_DIR = ROOT / "profile"
-SOURCES_DIR = PROFILE_DIR / "sources"
-PROFILE_JSON = PROFILE_DIR / "profile.json"
-CORPUS_TXT = PROFILE_DIR / "corpus.txt"
-OUT_DIR = ROOT / "out"
-TOKEN_FILE = ROOT / ".cvgen_token"
+
+# LES CHEMINS DE DONNEES NE SONT PLUS DES CONSTANTES, ET C'EST LE POINT.
+# `PROFILE_JSON`, `CORPUS_TXT`, `SOURCES_DIR` et `OUT_DIR` vivaient ici, derives
+# de `__file__` : le repertoire d'installation faisait office de frontiere de
+# locataire. Avec un seul utilisateur ca marche ; avec deux, B lit le profil de
+# A. Ils sont dans `cvgen/app/espace.py`, ou ils sont des FONCTIONS qui exigent
+# de savoir de qui on parle — et qui levent quand on ne le sait pas.
 
 load_dotenv(ROOT / ".env")
 
@@ -32,7 +32,11 @@ class Config:
     engine: str
     model: str
     port: int
-    token: str
+    # Le cookie de session part en `secure` des que le serveur est derriere
+    # HTTPS. Un reglage explicite plutot qu'une deduction : en local le serveur
+    # est en clair, et un cookie `secure` n'y serait jamais renvoye — donc
+    # personne ne pourrait entrer, sans aucun message.
+    https: bool
     smtp_host: str
     smtp_port: int
     smtp_user: str
@@ -73,25 +77,12 @@ class Config:
         return ", ".join(absent)
 
 
-def _load_or_create_token() -> str:
-    from_env = os.getenv("CVGEN_TOKEN", "").strip()
-    if from_env:
-        return from_env
-    if TOKEN_FILE.exists():
-        existing = TOKEN_FILE.read_text(encoding="utf-8").strip()
-        if existing:
-            return existing
-    token = secrets.token_urlsafe(24)
-    TOKEN_FILE.write_text(token, encoding="utf-8")
-    return token
-
-
 def load_config() -> Config:
     return Config(
         engine=os.getenv("CVGEN_ENGINE", "cli").strip().lower(),
         model=os.getenv("CVGEN_MODEL", "sonnet").strip(),
         port=_int("CVGEN_PORT", 8765),
-        token=_load_or_create_token(),
+        https=os.getenv("QANDI_HTTPS", "0").strip() in ("1", "true", "yes", "oui"),
         smtp_host=os.getenv("SMTP_HOST", "smtp.gmail.com").strip(),
         smtp_port=_int("SMTP_PORT", 587),
         smtp_user=os.getenv("SMTP_USER", "").strip(),

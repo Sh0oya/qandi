@@ -55,6 +55,25 @@
 }
 .theme:hover { background: var(--avocat-pale); }
 
+/* Le compte courant, a droite de l'en-tete. Il ne porte aucune des quatre
+   teintes : « qui je suis » n'est pas un etat d'avancement, et lui donner de
+   l'avocat en ferait une notion du meme ordre que le match. */
+.compte-actuel { display: flex; align-items: center; gap: 10px; margin: 0; }
+.compte-actuel__nom {
+  max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: 13.5px; color: var(--encre-2);
+}
+/* 36 px et non 44 : c'est le seul controle de l'en-tete a sortir de la regle,
+   pour la meme raison que le bouton de theme y est a 40 — la barre fait 70 px
+   de haut, et trois controles a 44 la remplissent bord a bord. */
+.compte-actuel__sortir { min-height: 36px; padding: 0 15px; font-size: 13.5px; }
+
+/* Sous 900 px, l'adresse s'efface avant les onglets : elle informe, ils
+   naviguent. Le bouton Sortir reste, lui, parce qu'il agit. */
+@media (max-width: 900px) {
+  .compte-actuel__nom { display: none; }
+}
+
 /* =============================== les outils ============================== */
 
 .outils {

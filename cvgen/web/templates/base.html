@@ -55,6 +55,22 @@
         <path d="M15.5 12.2A6.5 6.5 0 0 1 7.8 4.5a6.5 6.5 0 1 0 7.7 7.7Z"></path>
       </svg>
     </button>
+
+    {#
+      LE COMPTE EST DANS L'EN-TETE, ET IL Y EST DEPUIS QU'IL Y EN A. Sans lui,
+      rien a l'ecran ne disait au nom de qui on lisait — ce qui etait juste tant
+      qu'il n'y avait qu'un utilisateur, et devient un piege des qu'il y en a
+      deux : la seule facon de s'en apercevoir serait de reconnaitre ses propres
+      candidatures.
+
+      La sortie est un <form> et non un lien. Un GET qui deconnecte se declenche
+      depuis n'importe quelle image distante, et suffirait a faire sortir
+      quelqu'un de son compte a chaque chargement de page.
+    #}
+    <form method="post" action="/sortir" class="compte-actuel">
+      <span class="compte-actuel__nom" title="{{ moi.courriel }}">{{ moi.courriel }}</span>
+      <button type="submit" class="btn btn--contour compte-actuel__sortir">Sortir</button>
+    </form>
   </div>
 </header>
 

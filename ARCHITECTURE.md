@@ -1,8 +1,12 @@
 # Architecture cible
 
+*Mise à jour le 31 août 2026. Les trois défauts décrits ci-dessous sont corrigés :
+le tableau « À jeter » n'est plus une intention, c'est un journal. Ce qui reste
+ouvert est marqué comme tel.*
+
 ## Le problème, nommé
 
-L'outil actuel marche bien pour une personne et ne peut pas en servir deux. Pas à cause
+L'outil marchait bien pour une personne et ne pouvait pas en servir deux. Pas à cause
 de sa taille — 5 600 lignes, c'est peu — mais à cause de trois défauts de structure.
 
 **Sept magasins d'état qui ne se parlent pas.** `profile.json`, `corpus.txt`,
@@ -27,15 +31,15 @@ de 1 435 lignes où chaque accolade CSS devait être doublée pour survivre à
 
 La distinction gouverne toute la refonte. **On jette la plomberie, on garde le métier.**
 
-| À jeter | Pourquoi | Remplacé par |
-|---|---|---|
-| `http.server` + routage par `if` | un endpoint = une branche, aucune validation d'entrée | FastAPI |
-| `webui.py`, chaîne de 1 181 lignes | accolades doublées, aucun outillage possible | Jinja2 + HTMX |
-| `out/` parcouru en `rglob` | c'est une base de données sans index ni verrou | PostgreSQL |
-| `.review.json` / `.scout.json` | lecture-modification-écriture concurrente non protégée | tables |
-| `.cvgen_token`, un jeton global | un secret partagé n'est pas une authentification | sessions |
-| `queue.Queue` en mémoire + 1 worker | une coupure perd la file ; débit plafonné à 1 | file en base |
-| `config.ROOT` depuis `__file__` | le dossier d'installation est la frontière de tenant | `Settings` injecté |
+| À jeter | Pourquoi | Remplacé par | État |
+|---|---|---|---|
+| `http.server` + routage par `if` | un endpoint = une branche, aucune validation d'entrée | FastAPI | **fait** (30/08) |
+| `webui.py`, chaîne de 1 181 lignes | accolades doublées, aucun outillage possible | Jinja2 | **fait** (30/08) |
+| `out/` parcouru en `rglob` | c'est une base de données sans index ni verrou | PostgreSQL | **fait** (31/08) |
+| `.review.json` / `.scout.json` | lecture-modification-écriture concurrente non protégée | table `candidature` | **fait** (31/08) |
+| `.cvgen_token`, un jeton global | un secret partagé n'est pas une authentification | sessions + Supabase Auth | **fait** (31/08) |
+| `queue.Queue` en mémoire + 1 worker | une coupure perd la file ; débit plafonné à 1 | file en base (`travail`) | *table créée, pas encore lue — la file est en mémoire mais chaque travail porte son propriétaire* |
+| `config.ROOT` depuis `__file__` | le dossier d'installation est la frontière de tenant | `cvgen/app/espace.py` | **fait** (31/08) |
 
 | À garder | Pourquoi c'est le produit |
 |---|---|
@@ -44,6 +48,30 @@ La distinction gouverne toute la refonte. **On jette la plomberie, on garde le m
 | `prompts` + barèmes | la méthode de rédaction et les deux rubriques de notation |
 | `scout.judge` + dédoublonnage | quatre filtres et un test de recouvrement, agnostiques de la source |
 | `connectors/` | écrit propre, déjà séparé |
+
+## Comment l'isolation tient, en trois couches
+
+Elles ne se remplacent pas, et aucune ne suffit seule.
+
+| Couche | Dit quoi | Où | Ce qu'elle rattrape |
+|---|---|---|---|
+| la **session** | qui fait cette requête | `app/comptes.py` | un inconnu, une session sortie, un cookie volé après déconnexion |
+| le **contexte** | au nom de qui ce code lit | `app/espace.py` | un chemin ou une requête écrits sans savoir de qui on parle : **ça lève**, il n'y a pas de valeur par défaut |
+| le **RLS** | ce qui est permis | `supabase/001_socle.sql` | un filtre oublié dans une route, une clé devinée, un identifiant d'autrui |
+
+Trois conséquences qui gouvernent le code :
+
+1. **Le serveur crée un client par session, porteur du JWT de la personne.** La clé de
+   service porte `BYPASSRLS` et `FORCE ROW LEVEL SECURITY` ne l'arrête pas : elle ne
+   sert qu'à la liste explicite écrite dans `adapters/base.py`.
+2. **Le worker aussi.** Il emprunte la session de la personne plutôt que la clé de
+   service — parce qu'il appelle `applications.load()` pour rapprocher une génération
+   d'une offre par son URL, et que sous `BYPASSRLS` ce `load()` rendrait les
+   candidatures de tout le monde.
+3. **Le `with dedans(session)` est répété à chaque route** au lieu d'être caché dans une
+   dépendance. FastAPI exécute les dépendances `def` dans un autre thread du pool que la
+   route : un `contextvars` posé là n'existerait pas ici, et tout marcherait — avec les
+   droits de personne, jusqu'au jour où quelqu'un lirait les données d'un autre.
 
 ## La structure cible
 

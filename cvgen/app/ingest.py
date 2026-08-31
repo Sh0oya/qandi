@@ -12,7 +12,7 @@ import re
 import zipfile
 from pathlib import Path
 
-from cvgen.settings import CORPUS_TXT, SOURCES_DIR
+from cvgen.app import espace
 from cvgen.core.text import clean_scrape
 
 MAX_CHARS_PER_DOC = 9000
@@ -116,14 +116,14 @@ def _normalise(text: str) -> str:
 
 
 def build(verbose: bool = True) -> dict:
-    SOURCES_DIR.mkdir(parents=True, exist_ok=True)
+    espace.sources().mkdir(parents=True, exist_ok=True)
     documents = sorted(
-        p for p in SOURCES_DIR.iterdir()
+        p for p in espace.sources().iterdir()
         if p.is_file() and p.suffix.lower() in (".pdf", ".txt", ".md")
     )
     if not documents:
         raise FileNotFoundError(
-            f"aucun document dans {SOURCES_DIR}\n"
+            f"aucun document dans {espace.sources()}\n"
             "Copie tes anciens CV (PDF) dans ce dossier, puis relance l'ingestion."
         )
 
@@ -163,13 +163,13 @@ def build(verbose: bool = True) -> dict:
         corpus = corpus[:MAX_CORPUS_CHARS] + "\n[...corpus tronque...]"
         truncated = True
 
-    CORPUS_TXT.parent.mkdir(parents=True, exist_ok=True)
-    CORPUS_TXT.write_text(corpus, encoding="utf-8")
+    espace.corpus_txt().parent.mkdir(parents=True, exist_ok=True)
+    espace.corpus_txt().write_text(corpus, encoding="utf-8")
 
     return {
         "documents": len(parts),
         "ignored": problems,
         "chars": len(corpus),
         "truncated": truncated,
-        "path": CORPUS_TXT,
+        "path": espace.corpus_txt(),
     }

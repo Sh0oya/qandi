@@ -35,32 +35,23 @@ if errorlevel 1 (
   echo.
 )
 
-rem --- Corpus construit ? ---------------------------------------------------
-if not exist "profile\corpus.txt" (
-  echo   Corpus absent, extraction des CV sources...
-  python -m cvgen ingest
-  echo.
-)
-
-rem --- Configuration --------------------------------------------------------
-python -m cvgen doctor
-if errorlevel 1 (
-  echo.
-  echo   Des points sont a corriger ci-dessus, dans le fichier .env
-  echo   Le tableau de bord s'ouvre quand meme, onglet Configuration.
-  echo.
-)
-
 rem --- Ouverture du tableau de bord une fois le serveur pret ---------------
-for /f "delims=" %%t in ('python -m cvgen token') do set CVGEN_TK=%%t
+rem
+rem  PLUS DE JETON DANS L'URL, ET PLUS DE `cvgen token`. Il n'y a plus un secret
+rem  unique affiche au demarrage : il y a des comptes. Le navigateur s'ouvre sur
+rem  l'ecran de connexion, et c'est la session qui decide de la suite.
+rem
+rem  `doctor` et `ingest` ne sont plus lances ici : ils demandent maintenant un
+rem  compte et un mot de passe, ce qu'un lanceur ne doit pas reclamer avant meme
+rem  d'avoir ouvert la fenetre.
 for /f "delims=" %%p in ('python -c "from cvgen.settings import load_config; print(load_config().port)"') do set CVGEN_PT=%%p
 
 echo.
-echo   Tableau de bord : http://127.0.0.1:!CVGEN_PT!/?token=!CVGEN_TK!
+echo   Qandi : http://127.0.0.1:!CVGEN_PT!/entrer
 echo   Ferme cette fenetre pour arreter le serveur.
 echo.
 
-start "" /b cmd /c "timeout /t 3 /nobreak >nul & start "" "http://127.0.0.1:!CVGEN_PT!/?token=!CVGEN_TK!""
+start "" /b cmd /c "timeout /t 3 /nobreak >nul & start "" "http://127.0.0.1:!CVGEN_PT!/entrer""
 
 python -m cvgen serve
 

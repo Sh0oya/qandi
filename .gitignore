@@ -6,6 +6,11 @@ profile/sources/
 __pycache__/
 *.pyc
 
+# L'espace de chaque locataire : profil, corpus, documents sources, depots.
+# Un seul repertoire a exclure au lieu d'un par chemin — et surtout, plus aucun
+# risque qu'un nouveau chemin de donnees soit oublie ici.
+donnees/
+
 # Donnees personnelles : le profil porte le nom, les experiences, les chiffres
 # verifies et les lacunes connues. Il ne doit jamais partir avec le depot.
 profile/profile.json

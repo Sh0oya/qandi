@@ -1,9 +1,12 @@
-"""La nouvelle interface : ce qui doit rester vrai apres la bascule.
+"""L'interface : ce qui doit rester vrai maintenant qu'il y a des comptes.
 
-Ces tests ecrivent dans un magasin temporaire. Ecrire dans le magasin reel puis
-le restaurer parait anodin, mais le serveur tourne pendant les tests : une carte
-deplacee dans l'interface au mauvais moment serait ecrasee par la restauration.
-Un test ne doit jamais pouvoir detruire une donnee de travail.
+Ces tests tournent sur une fausse Supabase EN MEMOIRE QUI APPLIQUE LE RLS
+(`tests/faux_supabase.py`). C'est le point : un double permissif laisserait
+passer une requete ecrite sans clause de proprietaire, et cette requete-la
+rendrait les donnees de tout le monde en production.
+
+Deux locataires existent dans chaque test, chacun avec ses candidatures. Toute
+la classe `Isolation` consiste a demander celles de l'autre.
 """
 import sys
 import tempfile
@@ -11,60 +14,323 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from faux_comptes import FauxComptes                    # noqa: E402
+from faux_supabase import FausseBase                    # noqa: E402
 
 
-class Interface(unittest.TestCase):
+class Socle(unittest.TestCase):
+    """Deux comptes, des donnees pour chacun, et un client HTTP par compte."""
+
     def setUp(self):
         from fastapi.testclient import TestClient
 
-        from cvgen.app import applications as apps
+        from cvgen.app import espace
         from cvgen.web import app as web
+        from cvgen.web.file import file as travail
 
-        self.apps = apps
         self.web = web
-        self._vrai = apps.STORE
-        self._tmp = tempfile.TemporaryDirectory()
-        apps.STORE = Path(self._tmp.name) / "applications.json"
+        self.espace = espace
 
-        apps.save([
-            apps.Application(id="a", company="Marbre", job_title="Solutions Engineer",
-                             source="france-travail", match_estimate=74,
-                             trajectory_estimate=68, stage=apps.SPOTTED),
-            apps.Application(id="b.pdf", company="Sillage", job_title="SE EMEA",
-                             document_key="b.pdf", source="greenhouse",
-                             match_score=92, trajectory_score=84, stage=apps.APPLIED),
-            apps.Application(id="c", company="Orvault", stage=apps.REJECTED),
-            apps.Application(id="d", company="Ecartee", stage=apps.SPOTTED, archived=True),
-        ])
+        # L'espace disque part dans un dossier jetable : un test ne doit jamais
+        # pouvoir ecrire dans les donnees de travail (piege n° 10 du backlog).
+        self._tmp = tempfile.TemporaryDirectory()
+        self._vraies_donnees = espace.DONNEES
+        espace.DONNEES = Path(self._tmp.name)
+
+        self.base = FausseBase()
+        self._vrais_comptes = web.comptes
+        self.comptes = FauxComptes(web.config, self.base)
+        web.comptes = self.comptes
+        travail.brancher(self.comptes)
+
+        self.alice = self.comptes.inscrire("alice@exemple.test", "motdepasse-alice")
+        self.bob = self.comptes.inscrire("bob@exemple.test", "motdepasse-bob")
+
         self.client = TestClient(web.app)
-        self.jeton = web.config.token
+        self.client.cookies.set(web.COOKIE, self.alice.id)
+        self.autre = TestClient(web.app)
+        self.autre.cookies.set(web.COOKIE, self.bob.id)
+
+        self.a_alice = self._poser(self.alice.utilisateur, [
+            {"entreprise": "Marbre", "intitule": "Solutions Engineer",
+             "source": "france-travail", "match_estime": 74,
+             "trajectoire_estimee": 68, "etape": "reperee"},
+            {"entreprise": "Sillage", "intitule": "SE EMEA", "source": "greenhouse",
+             "document_cle": f"{self.alice.utilisateur}/doc-sillage.pdf",
+             "match_note": 92, "trajectoire_note": 84, "etape": "postulee",
+             "genere_le": "2026-08-20T10:00:00+00:00"},
+            {"entreprise": "Orvault", "etape": "refusee"},
+            {"entreprise": "Ecartee", "etape": "reperee", "ecartee": True},
+        ])
+        self.a_bob = self._poser(self.bob.utilisateur, [
+            {"entreprise": "SecretDeBob", "intitule": "Analyste", "etape": "reperee"},
+        ])
+        self.base.objets[f"documents/{self.alice.utilisateur}/doc-sillage.pdf"] = b"%PDF-1.4 alice"
 
     def tearDown(self):
-        self.apps.STORE = self._vrai
+        from cvgen.web.file import file as travail
+
+        self.web.comptes = self._vrais_comptes
+        travail.brancher(self._vrais_comptes)
+        self.espace.DONNEES = self._vraies_donnees
         self._tmp.cleanup()
 
-    # ------------------------------------------------------------- l'acces
+    def _poser(self, utilisateur, lignes):
+        creees = []
+        for ligne in lignes:
+            complete = {"utilisateur": utilisateur, "ecartee": False,
+                        "etape": "reperee", "lieu": "", "url": None, "source": "",
+                        "pertinence": 0, "motifs": [], "apports": [], "impasses": [],
+                        "mots_cles": [], "exigences_absentes": [], "coupes": [],
+                        "verdict": "", "angle": "", "langue": "fr", "pages": 0,
+                        "match_motif": "", "trajectoire_motif": "",
+                        "avertissement_exclusion": "", "contact": "", "lettre": "",
+                        "intitule": "", "document_cle": None, "genere_le": None,
+                        "etape_le": None, "publiee_le": None}
+            complete.update(ligne)
+            complete["est_estimation"] = complete.get("document_cle") is None
+            creees.append(self.base.poser("candidature", complete))
+        return creees
 
-    def test_sans_jeton_rien(self):
-        """Le serveur n'ecoute que sur 127.0.0.1, mais un onglet ouvert sur la
-        machine ne doit pas suffire a lire les candidatures."""
-        self.assertEqual(self.client.get("/suivre").status_code, 401)
-        self.assertEqual(self.client.post("/api/etape", json={"cles": ["a"], "etape": "postulee"}).status_code, 401)
 
-    def test_le_jeton_ne_reste_pas_dans_l_url(self):
-        """L'ancienne interface le remettait dans chaque lien, ce qui le faisait
-        apparaitre dans l'historique du navigateur a chaque navigation."""
-        r = self.client.get("/suivre", params={"token": self.jeton})
+class Acces(Socle):
+    def test_sans_session_rien(self):
+        nu = self.client.__class__(self.web.app)
+        self.assertEqual(nu.get("/api/etat").status_code, 401)
+        self.assertEqual(
+            nu.post("/api/etape", json={"cles": ["x"], "etape": "postulee"}).status_code,
+            401)
+
+    def test_un_navigateur_est_envoye_a_la_page_de_connexion(self):
+        """Avant, c'etait une page « donne la clé » ecrite en dur. Il n'y a plus
+        de cle a donner : il y a un compte, donc un ecran de connexion."""
+        nu = self.client.__class__(self.web.app)
+        r = nu.get("/suivre", headers={"accept": "text/html"}, follow_redirects=False)
+        self.assertEqual(r.status_code, 303)
+        self.assertEqual(r.headers["location"], "/entrer")
+
+    def test_un_client_json_garde_son_json(self):
+        nu = self.client.__class__(self.web.app)
+        r = nu.get("/api/etat")
+        self.assertEqual(r.status_code, 401)
+        self.assertIn("detail", r.json())
+
+    def test_le_navigateur_ne_recoit_jamais_le_jeton(self):
+        """Un JWT lisible par un script est un JWT volable, et il reste valable
+        une heure meme apres la deconnexion : un JWT ne se revoque pas. Le
+        cookie ne porte qu'un identifiant opaque, qui meurt quand on le retire
+        du dictionnaire des sessions."""
+        r = self.client.get("/suivre")
+        self.assertNotIn(self.alice.jeton, r.text)
+        self.assertNotIn(self.alice.rafraichir, r.text)
+        # Ni dans le corps, ni dans le moindre en-tete : un Set-Cookie compte.
+        entetes = " ".join(f"{c}: {v}" for c, v in r.headers.items())
+        self.assertNotIn(self.alice.jeton, entetes)
+        self.assertNotIn(self.alice.jeton, self.alice.id)
+
+    def test_entrer_et_sortir(self):
+        nu = self.client.__class__(self.web.app)
+        r = nu.post("/entrer", data={"courriel": "alice@exemple.test",
+                                     "motdepasse": "motdepasse-alice"},
+                    follow_redirects=False)
+        self.assertEqual(r.status_code, 303)
+        self.assertIn(self.web.COOKIE, r.cookies)
+        self.assertEqual(nu.get("/suivre").status_code, 200)
+
+        nu.post("/sortir", follow_redirects=False)
+        self.assertEqual(nu.get("/api/etat").status_code, 401)
+
+    def test_un_mot_de_passe_faux_ne_dit_pas_si_le_compte_existe(self):
+        """Sur un outil de recherche d'emploi, dire « cette adresse a un compte
+        chez nous » est deja une information de trop."""
+        nu = self.client.__class__(self.web.app)
+        connu = nu.post("/entrer", data={"courriel": "alice@exemple.test",
+                                         "motdepasse": "faux"})
+        inconnu = nu.post("/entrer", data={"courriel": "personne@exemple.test",
+                                           "motdepasse": "faux"})
+        self.assertEqual(connu.status_code, inconnu.status_code)
+        self.assertIn("adresse ou mot de passe incorrect", connu.text)
+        self.assertIn("adresse ou mot de passe incorrect", inconnu.text)
+
+    def test_une_session_sortie_ne_se_reprend_pas(self):
+        """L'interet de l'identifiant opaque : il meurt quand on le retire du
+        dictionnaire, la ou un JWT resterait valable jusqu'a son expiration."""
+        self.comptes.sortir(self.alice.id)
+        self.assertEqual(self.client.get("/api/etat").status_code, 401)
+
+
+class Isolation(Socle):
+    """Ce que le multi-locataire doit garantir, demande frontalement."""
+
+    def test_chacun_ne_voit_que_ses_candidatures(self):
+        chez_alice = self.client.get("/suivre")
+        chez_bob = self.autre.get("/suivre")
+        self.assertIn("Marbre", chez_alice.text)
+        self.assertNotIn("SecretDeBob", chez_alice.text)
+        self.assertIn("SecretDeBob", chez_bob.text)
+        self.assertNotIn("Marbre", chez_bob.text)
+
+    def test_les_compteurs_ne_comptent_que_les_siens(self):
+        """`counts()` etait l'un des cinq points sans controle de propriete."""
+        self.assertEqual(self.client.get("/api/etat").json()["comptes"]["total"], 3)
+        self.assertEqual(self.autre.get("/api/etat").json()["comptes"]["total"], 1)
+
+    def test_deplacer_la_carte_d_un_autre_ne_fait_rien(self):
+        """`set_stage` acceptait n'importe quel identifiant. Le refus ne vient
+        pas d'un test dans la route : la base ne rend simplement aucune ligne."""
+        cible = self.a_bob[0]["id"]
+        r = self.client.post("/api/etape", json={"cles": [cible], "etape": "offre"})
         self.assertEqual(r.status_code, 200)
-        self.assertNotIn(self.jeton, r.text)
-        self.assertIn("qandi_token", r.cookies)
+        self.assertEqual(r.json()["changed"], 0)
+        self.assertEqual(self.a_bob[0]["etape"], "reperee")
 
-    # ------------------------------------------------------------ le tableau
+    def test_ecarter_la_carte_d_un_autre_ne_fait_rien(self):
+        r = self.client.post("/api/ecarter", json={"cles": [self.a_bob[0]["id"]]})
+        self.assertEqual(r.json()["changed"], 0)
+        self.assertFalse(self.a_bob[0]["ecartee"])
 
+    def test_le_debrief_d_un_autre_rend_404(self):
+        """404 et pas 403 : « cet identifiant existe, mais pas chez toi » est
+        deja une information."""
+        r = self.client.get(f"/debrief/{self.a_bob[0]['id']}")
+        self.assertEqual(r.status_code, 404)
+
+    def test_le_document_d_un_autre_ne_se_telecharge_pas(self):
+        self.base.objets[f"documents/{self.bob.utilisateur}/secret.pdf"] = b"%PDF bob"
+        self.base.poser("candidature", {
+            "utilisateur": self.bob.utilisateur, "entreprise": "B",
+            "document_cle": f"{self.bob.utilisateur}/secret.pdf",
+            "ecartee": False, "etape": "reperee"})
+        vole = [c for c in self.base.tables["candidature"]
+                if (c.get("document_cle") or "").startswith(self.bob.utilisateur)][0]
+        r = self.client.get("/fichier", params={"cle": vole["id"]})
+        self.assertEqual(r.status_code, 404)
+
+    def test_le_document_a_soi_se_telecharge(self):
+        r = self.client.get("/fichier", params={"cle": self.a_alice[1]["id"]})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.content, b"%PDF-1.4 alice")
+        # `attachment` et pas `inline` : un PDF servi inline s'ouvre dans le
+        # visualiseur du navigateur, qui execute son JavaScript.
+        self.assertIn("attachment", r.headers["content-disposition"])
+
+    def test_le_nom_du_fichier_ne_porte_pas_l_identifiant_de_stockage(self):
+        """Sortir le patronyme des identifiants n'aurait servi a rien s'il
+        restait dans la cle — et la cle ne doit pas revenir au client."""
+        r = self.client.get("/fichier", params={"cle": self.a_alice[1]["id"]})
+        self.assertNotIn(self.alice.utilisateur, r.headers["content-disposition"])
+        self.assertIn("Sillage", r.headers["content-disposition"])
+
+    def test_un_nom_hors_latin1_ne_fait_pas_tomber_le_telechargement(self):
+        """Un en-tete HTTP est du latin-1. « Sillage — SE EMEA » contient un
+        tiret cadratin : Starlette refusait de l'encoder, donc 500 sur le
+        telechargement, pour un intitule parfaitement ordinaire."""
+        self.a_alice[1]["entreprise"] = "Crédit Æther"
+        self.a_alice[1]["intitule"] = "Ingénieur — données"
+        r = self.client.get("/fichier", params={"cle": self.a_alice[1]["id"]})
+        self.assertEqual(r.status_code, 200)
+        disposition = r.headers["content-disposition"]
+        self.assertIn("filename*=UTF-8''", disposition)
+        disposition.encode("latin-1")     # ce qui levait avant
+
+    def test_la_file_de_travail_ne_montre_pas_les_offres_d_un_autre(self):
+        """Aucune disposition de repertoires ne corrigeait ca : la file etait un
+        objet unique en memoire, et son fil d'activite montrait a B les
+        entreprises et intitules de A."""
+        travail = self._file_vierge()
+        self.client.post("/api/generer", json={
+            "texte": "o" * 240, "url": "https://x.test/1",
+            "titre": "Poste tres identifiable chez Alice"})
+        libelles_bob = [a["libelle"] for a in travail.instantane(self.bob.utilisateur)["attente"]]
+        libelles_alice = [a["libelle"] for a in travail.instantane(self.alice.utilisateur)["attente"]]
+        self.assertIn("Poste tres identifiable chez Alice", libelles_alice)
+        self.assertEqual(libelles_bob, [])
+        self.assertEqual(self.autre.get("/api/file").json()["en_file"], 0)
+
+    def test_le_fil_d_activite_ne_montre_pas_les_travaux_d_un_autre(self):
+        """LA FUITE QUE LE BACKLOG DECRIVAIT MOT POUR MOT : « le fil d'activite
+        de l'accueil montrerait a B les entreprises et intitules de A ». Ce
+        n'est pas la file d'attente, c'est l'HISTORIQUE — la liste de ce qui
+        vient d'etre genere, avec le nom de la boite et la note. Un test qui ne
+        couvrait que l'attente laissait passer exactement ca."""
+        travail = self._file_vierge()
+        travail._noter({"id": 1, "ok": True, "entreprise": "Boite tres reconnaissable",
+                        "intitule": "Directeur", "note": 91}, self.alice.utilisateur)
+
+        chez_alice = self.client.get("/accueil")
+        chez_bob = self.autre.get("/accueil")
+        self.assertIn("Boite tres reconnaissable", chez_alice.text)
+        self.assertNotIn("Boite tres reconnaissable", chez_bob.text)
+        self.assertEqual(travail.instantane(self.bob.utilisateur)["recents"], [])
+
+    def test_un_echec_non_plus_ne_traverse_pas_les_comptes(self):
+        """Une ligne d'erreur porte le libelle de l'offre : « Boite — Poste ».
+        Elle fuit autant qu'un succes, et par le meme chemin."""
+        travail = self._file_vierge()
+        travail._noter({"id": 2, "ok": False, "erreur": "modele indisponible",
+                        "libelle": "Autre boite identifiable"}, self.alice.utilisateur)
+        self.assertNotIn("Autre boite identifiable", self.autre.get("/accueil").text)
+
+    def test_ce_qui_tourne_pour_un_autre_ne_dit_pas_quoi(self):
+        """Un seul worker sert tout le monde : B doit pouvoir comprendre qu'il
+        attend, sans apprendre sur quoi A travaille."""
+        travail = self._file_vierge()
+        with travail.verrou:
+            travail.actif = {"id": 9, "utilisateur": self.alice.utilisateur,
+                             "libelle": "Offre confidentielle chez Alice",
+                             "etape": "rendu", "depuis": 0.0, "tentative": 1}
+            self.addCleanup(lambda: setattr(travail, "actif", None))
+        vu = travail.instantane(self.bob.utilisateur)
+        self.assertIsNone(vu["actif"])
+        self.assertTrue(vu["occupee"], "B doit savoir qu'il attend")
+        self.assertNotIn("Alice", str(vu))
+
+    def test_un_travail_sans_locataire_est_refuse(self):
+        """Pas de valeur par defaut : un oubli plante a la mise en file, il ne
+        fuit pas."""
+        from cvgen.app.espace import HorsLocataire
+        from cvgen.web.file import file as travail
+
+        with self.assertRaises(HorsLocataire):
+            travail.ajouter({"texte": "x", "titre": "sans proprietaire"})
+
+    def test_les_espaces_disque_sont_distincts(self):
+        a = self.espace.racine(self.alice.utilisateur)
+        b = self.espace.racine(self.bob.utilisateur)
+        self.assertNotEqual(a, b)
+        for chemin in (a, b):
+            self.assertTrue(str(chemin).startswith(str(self.espace.DONNEES)))
+
+    def test_un_chemin_sans_locataire_leve(self):
+        from cvgen.app.espace import HorsLocataire
+
+        with self.assertRaises(HorsLocataire):
+            self.espace.profil_json()
+
+    def _file_vierge(self):
+        from cvgen.web.file import file as travail
+
+        avant = (list(travail.attente), travail.compteur, list(travail.historique))
+
+        def rendre():
+            with travail.verrou:
+                travail.attente, travail.compteur, travail.historique = (
+                    avant[0], avant[1], avant[2])
+            while not travail.jobs.empty():
+                travail.jobs.get_nowait()
+                travail.jobs.task_done()
+
+        self.addCleanup(rendre)
+        return travail
+
+
+class Tableau(Socle):
     def test_refusee_et_ecartee_quittent_le_tableau(self):
         """Une pile qui ne fait que grossir ne merite pas un quart de la largeur.
         Et ecarter n'est pas se faire refuser : les deux sortent, pas au meme titre."""
-        r = self.client.get("/suivre", params={"token": self.jeton})
+        r = self.client.get("/suivre")
         self.assertIn("Marbre", r.text)
         self.assertIn("Sillage", r.text)
         self.assertNotIn("Orvault", r.text)    # refusee : hors tableau, mais comptee
@@ -74,234 +340,180 @@ class Interface(unittest.TestCase):
     def test_une_estimation_ne_se_lit_pas_comme_une_note(self):
         """Les deux etaient confondues dans un seul champ. La difference est
         pourtant verifiable : sans document, la note est une pre-evaluation."""
-        r = self.client.get("/suivre", params={"token": self.jeton})
+        r = self.client.get("/suivre")
         self.assertIn("≈74", r.text, "l'estimation doit porter son tilde")
         self.assertIn(">92<", r.text, "un vrai score s'affiche nu")
         self.assertNotIn("≈92", r.text)
 
     def test_la_source_arrive_jusqu_a_la_carte(self):
         """Elle etait perdue a la frontiere de la projection."""
-        r = self.client.get("/suivre", params={"token": self.jeton})
+        r = self.client.get("/suivre")
         self.assertIn(">FT<", r.text)
         self.assertIn(">GH<", r.text)
 
     def test_chaque_carte_porte_une_date(self):
-        """Trois jours et trois mois se ressemblaient : la carte n'affichait
-        ni generated_at ni stage_at."""
-        r = self.client.get("/suivre", params={"token": self.jeton})
+        r = self.client.get("/suivre")
         self.assertIn("carte__meta", r.text)
 
-    # -------------------------------------------------------------- agir
-
     def test_deplacer(self):
-        r = self.client.post("/api/etape", params={"token": self.jeton},
-                             json={"cles": ["a"], "etape": "entretien"})
+        cible = self.a_alice[0]["id"]
+        r = self.client.post("/api/etape", json={"cles": [cible], "etape": "entretien"})
         self.assertEqual(r.status_code, 200)
-        self.assertEqual({a.id: a.stage for a in self.apps.load()}["a"], "entretien")
+        self.assertEqual(r.json()["changed"], 1)
+        self.assertEqual(self.a_alice[0]["etape"], "entretien")
 
     def test_une_etape_inventee_est_refusee(self):
-        r = self.client.post("/api/etape", params={"token": self.jeton},
-                             json={"cles": ["a"], "etape": "youpi"})
+        r = self.client.post("/api/etape",
+                             json={"cles": [self.a_alice[0]["id"]], "etape": "youpi"})
         self.assertEqual(r.status_code, 400)
 
     def test_ecarter_archive_au_lieu_de_refuser(self):
-        self.client.post("/api/ecarter", params={"token": self.jeton}, json={"cles": ["a"]})
-        a = {x.id: x for x in self.apps.load()}["a"]
-        self.assertTrue(a.archived)
-        self.assertNotEqual(a.stage, self.apps.REJECTED)
-
-    # ----------------------------------------------------------- la traversee
-
-    def test_le_pdf_ne_sort_pas_de_out(self):
-        """Le parametre vient d'une URL. Sans les trois verifications de
-        resolve_pdf, un '../..' donnerait a lire n'importe quel fichier."""
-        for mauvais in ("../../etc/passwd", "..\\..\\windows\\system32\\config",
-                        "", "pas-un-pdf.txt"):
-            with self.subTest(cle=mauvais):
-                r = self.client.get("/fichier", params={"token": self.jeton, "cle": mauvais})
-                self.assertEqual(r.status_code, 404)
+        self.client.post("/api/ecarter", json={"cles": [self.a_alice[0]["id"]]})
+        self.assertTrue(self.a_alice[0]["ecartee"])
+        self.assertNotEqual(self.a_alice[0]["etape"], "refusee")
 
 
-    # ------------------------------------------------------- les autres ecrans
-
+class Ecrans(Socle):
     def test_les_quatre_ecrans_repondent(self):
-        for chemin in ("/accueil", "/trouver", "/reglages"):
+        """Ce test attrape aussi un `with dedans(session)` oublie : sans lui,
+        `espace` leve et la page rend 500 au lieu de 200."""
+        for chemin in ("/accueil", "/trouver", "/suivre", "/reglages", "/profil"):
             with self.subTest(ecran=chemin):
-                r = self.client.get(chemin, params={"token": self.jeton})
-                self.assertEqual(r.status_code, 200, chemin)
+                self.assertEqual(self.client.get(chemin).status_code, 200, chemin)
+
+    def test_l_en_tete_dit_au_nom_de_qui_on_lit(self):
+        """Sans lui, la seule facon de s'apercevoir qu'on est dans le mauvais
+        compte serait de reconnaitre ses propres candidatures."""
+        self.assertIn("alice@exemple.test", self.client.get("/suivre").text)
+        self.assertIn("bob@exemple.test", self.autre.get("/suivre").text)
+
+    def test_la_sortie_est_un_post_et_pas_un_lien(self):
+        """Un GET qui deconnecte se declenche depuis n'importe quelle image
+        distante, et suffirait a faire sortir quelqu'un a chaque page chargee."""
+        texte = self.client.get("/suivre").text
+        self.assertIn('action="/sortir"', texte)
+        self.assertIn('method="post"', texte)
+        self.assertNotIn('href="/sortir"', texte)
 
     def test_a_faire_ne_liste_pas_de_zero(self):
-        """« Une liste de zeros n'est pas une liste de taches. » Le magasin de
-        test n'a aucun CV pret : la ligne ne doit pas apparaitre."""
-        r = self.client.get("/accueil", params={"token": self.jeton})
+        """« Une liste de zeros n'est pas une liste de taches. »"""
+        r = self.autre.get("/accueil")
         self.assertNotIn("CV prêts, pas encore envoyés", r.text)
 
     def test_le_debrief_existe_et_repond_404_sinon(self):
-        r = self.client.get("/debrief/b.pdf", params={"token": self.jeton})
+        r = self.client.get(f"/debrief/{self.a_alice[1]['id']}")
         self.assertEqual(r.status_code, 200)
         self.assertIn("Sillage", r.text)
-        self.assertEqual(
-            self.client.get("/debrief/inconnue", params={"token": self.jeton}).status_code,
-            404)
+        self.assertEqual(self.client.get("/debrief/inconnue").status_code, 404)
 
     def test_le_debrief_ne_montre_aucun_cout(self):
         """En SaaS l'utilisateur ne pose pas sa cle d'API : ce cout est celui de
-        l'operateur, pas le sien. Il n'a rien a faire dans le produit."""
+        l'operateur, pas le sien."""
         import re
-        r = self.client.get("/debrief/b.pdf", params={"token": self.jeton})
-        # Une devise, pas le raccourci $ du JavaScript : un montant est un
-        # nombre suivi d'un symbole.
+        r = self.client.get(f"/debrief/{self.a_alice[1]['id']}")
         montant = re.search(r"\d[\d\s.,]*\s*[$€]", r.text)
         self.assertIsNone(montant, f"montant trouvé : {montant.group(0) if montant else ''}")
         for mot in ("coût", "Coût", "dépense", "facturé"):
             self.assertNotIn(mot, r.text, f"« {mot} » ne doit pas figurer")
 
-    def test_le_jeton_reste_masque_dans_les_reglages(self):
-        """Cet onglet finit ouvert pendant un partage d'ecran."""
-        r = self.client.get("/reglages", params={"token": self.jeton})
-        self.assertNotIn(self.jeton, r.text)
-        self.assertIn("•", r.text)
-
-    # -------------------------------------------------------- faire entrer
-
     def test_le_seuil_de_200_caracteres_dit_ce_qui_manque(self):
-        """Le bouton restait desactive sans jamais expliquer pourquoi."""
-        r = self.client.post("/api/generer", params={"token": self.jeton},
-                             json={"texte": "trop court"})
+        r = self.client.post("/api/generer", json={"texte": "trop court"})
         self.assertEqual(r.status_code, 422)
         self.assertIn("190 caractères", r.json()["detail"])
 
     def test_linkedin_est_refuse_avant_tout_appel_reseau(self):
         """Ses conditions interdisent la lecture automatisee. Le refus doit
         partir du code, sans qu'une seule requete soit emise."""
-        r = self.client.post("/api/veille/ajouter", params={"token": self.jeton},
+        r = self.client.post("/api/veille/ajouter",
                              json={"url": "https://www.linkedin.com/jobs/view/123456"})
         self.assertEqual(r.status_code, 422)
         self.assertIn("linkedin", r.json()["detail"].lower())
 
-    # ------------------------------------------------------- ce que pousse l'extension
 
-    def _file_vierge(self):
-        """La file est un singleton de module : un test qui empile doit rendre
-        l'objet dans l'etat ou il l'a trouve, sinon le suivant compte faux."""
-        from cvgen.web.file import file
-        avant = (list(file.attente), file.compteur)
+class CleExtension(Socle):
+    """Le troisieme secret : ni mot de passe, ni session."""
 
-        def rendre():
-            with file.verrou:
-                file.attente = avant[0]
-                file.compteur = avant[1]
-            while not file.jobs.empty():
-                file.jobs.get_nowait()
-                file.jobs.task_done()
-
-        self.addCleanup(rendre)
-        return file
-
-    def test_le_jeton_passe_aussi_par_un_entete(self):
-        """Sans cette troisieme voie l'extension ne peut pas s'authentifier du
-        tout : le cookie est en samesite=lax, donc absent d'un POST venu de
-        chrome-extension://, et mettre le secret dans l'URL l'ecrirait dans les
-        journaux a chaque capture."""
-        file = self._file_vierge()
-        r = self.client.post("/api/generer",
-                             headers={"X-Qandi-Jeton": self.jeton},
-                             json={"texte": "o" * 240, "url": "https://x.test/1"})
-        self.assertEqual(r.status_code, 200, r.text)
-        self.assertEqual(r.json()["en_file"], 1)
-
-    def test_un_entete_faux_est_refuse(self):
-        r = self.client.post("/api/generer",
-                             headers={"X-Qandi-Jeton": "pas-le-bon"},
-                             json={"texte": "o" * 240})
-        self.assertEqual(r.status_code, 401)
-
-    def test_le_titre_de_la_page_remplace_l_url_dans_la_file(self):
-        """La file affichait « https://boards.greenhouse.io/... » la ou
-        l'extension connait « Solutions Engineer, EMEA »."""
-        file = self._file_vierge()
-        self.client.post("/api/generer", params={"token": self.jeton},
-                         json={"texte": "o" * 240, "url": "https://x.test/2",
-                               "titre": "Solutions Engineer, EMEA",
-                               "provenance": "jsonld"})
-        libelles = [a["libelle"] for a in file.instantane()["attente"]]
-        self.assertIn("Solutions Engineer, EMEA", libelles)
-        self.assertNotIn("https://x.test/2", libelles)
-
-    def test_le_collage_sans_titre_garde_l_ancien_comportement(self):
-        """Le collage ne connait pas le titre : la file doit continuer de
-        retomber sur l'URL plutot que d'afficher une ligne vide."""
-        file = self._file_vierge()
-        self.client.post("/api/generer", params={"token": self.jeton},
-                         json={"texte": "o" * 240, "url": "https://x.test/3"})
-        self.assertIn("https://x.test/3",
-                      [a["libelle"] for a in file.instantane()["attente"]])
-
-    def test_un_jeton_non_ascii_rend_401_et_pas_500(self):
-        """compare_digest refuse un str non-ASCII et leve TypeError. La valeur
-        comparee venant de la requete, « ?token=é » faisait sortir le TypeError
-        de la dependance : 500 la ou un 401 etait du, declenchable en boucle par
-        n'importe quelle page tierce. Et le code de statut devenait un oracle —
-        500 disait « non ASCII », 401 disait « ASCII mais faux »."""
-        for source in ("url", "cookie", "entete"):
-            with self.subTest(source=source):
-                if source == "url":
-                    r = self.client.get("/suivre", params={"token": "café"})
-                elif source == "cookie":
-                    # En-tete Cookie brut : ni httpx ni un navigateur n'encodent
-                    # un accent dans un cookie, mais un client hostile n'a pas
-                    # cette politesse.
-                    r = self.client.get(
-                        "/suivre",
-                        headers={"Cookie": "qandi_token=café".encode("latin-1")})
-                else:
-                    r = self.client.get(
-                        "/suivre",
-                        headers={"X-Qandi-Jeton": "café".encode("latin-1")})
-                self.assertEqual(r.status_code, 401, r.text)
-
-    def test_le_bon_jeton_passe_par_les_trois_sources(self):
-        for appel in (
-            lambda: self.client.get("/suivre", params={"token": self.jeton}),
-            lambda: self.client.get("/suivre", cookies={"qandi_token": self.jeton}),
-            lambda: self.client.get("/suivre", headers={"X-Qandi-Jeton": self.jeton}),
-        ):
-            self.assertEqual(appel().status_code, 200)
-
-    # ------------------------------------------------- la liaison de l'extension
-
-    def test_la_cle_ne_se_donne_qu_a_une_meme_origine(self):
+    def test_elle_ne_se_demande_que_depuis_qandi(self):
         """Un cookie ignore le port, et samesite raisonne en SITE : 127.0.0.1:3000
-        et 127.0.0.1:8766 sont le meme site. N'importe quel autre outil local
-        pouvait donc poster ici avec le cookie attache. Sec-Fetch-Site vaut
-        « same-origin » port compris, et une page ne peut pas le falsifier."""
+        et 127.0.0.1:8765 sont le meme site. Sec-Fetch-Site vaut « same-origin »
+        port compris, et une page ne peut pas le falsifier."""
         for entete, attendu in (({}, 403),
                                 ({"Sec-Fetch-Site": "same-site"}, 403),
                                 ({"Sec-Fetch-Site": "cross-site"}, 403),
                                 ({"Sec-Fetch-Site": "same-origin"}, 200)):
             with self.subTest(entete=entete):
-                r = self.client.post("/api/extension/cle",
-                                     params={"token": self.jeton}, headers=entete)
+                r = self.client.post("/api/extension/cle", headers=entete)
                 self.assertEqual(r.status_code, attendu)
 
-    def test_la_cle_reste_derriere_le_jeton(self):
-        r = self.client.post("/api/extension/cle",
-                             headers={"Sec-Fetch-Site": "same-origin"})
+    def test_elle_reste_derriere_la_session(self):
+        nu = self.client.__class__(self.web.app)
+        r = nu.post("/api/extension/cle", headers={"Sec-Fetch-Site": "same-origin"})
         self.assertEqual(r.status_code, 401)
 
-    def test_un_navigateur_sans_jeton_lit_une_phrase_pas_du_json(self):
-        """Les trois boutons « Ouvrir Qandi » de l'extension tombaient sur
-        {"detail":"jeton invalide"} affiche brut."""
-        r = self.client.get("/suivre", headers={"accept": "text/html"})
-        self.assertEqual(r.status_code, 401)
-        self.assertIn("text/html", r.headers["content-type"])
-        self.assertIn("clé", r.text)
-        self.assertNotIn(self.jeton, r.text)
+    def test_la_base_n_en_garde_que_l_empreinte(self):
+        """Une cle stockee en clair est un mot de passe stocke en clair sous un
+        autre nom."""
+        cle = self.client.post("/api/extension/cle",
+                               headers={"Sec-Fetch-Site": "same-origin"}).json()["cle"]
+        profil = [p for p in self.base.tables["profil"]
+                  if p["utilisateur"] == self.alice.utilisateur][0]
+        self.assertNotIn(cle, str(profil))
+        self.assertRegex(profil["cle_extension_empreinte"], r"^[0-9a-f]{64}$")
 
-    def test_un_client_json_garde_son_json(self):
-        r = self.client.get("/api/etat")
+    def test_elle_met_en_file_pour_son_proprietaire_et_pas_un_autre(self):
+        travail = self._file()
+        cle = self.client.post("/api/extension/cle",
+                               headers={"Sec-Fetch-Site": "same-origin"}).json()["cle"]
+        nu = self.client.__class__(self.web.app)
+        r = nu.post("/api/generer", headers={"X-Qandi-Cle": cle},
+                    json={"texte": "o" * 240, "url": "https://x.test/ext",
+                          "titre": "Capture depuis l’extension"})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(
+            [a["libelle"] for a in travail.instantane(self.bob.utilisateur)["attente"]], [])
+        self.assertIn("Capture depuis l’extension",
+                      [a["libelle"] for a in travail.instantane(self.alice.utilisateur)["attente"]])
+
+    def test_une_cle_inconnue_est_refusee(self):
+        nu = self.client.__class__(self.web.app)
+        r = nu.post("/api/generer", headers={"X-Qandi-Cle": "qandi_pas-la-bonne"},
+                    json={"texte": "o" * 240})
         self.assertEqual(r.status_code, 401)
-        self.assertEqual(r.json()["detail"], "jeton invalide")
+
+    def test_la_revoquer_la_rend_inutilisable(self):
+        """Une seule cle vive par compte, et la revoquer ne deconnecte aucun
+        onglet : c'est tout l'interet d'un secret separe."""
+        cle = self.client.post("/api/extension/cle",
+                               headers={"Sec-Fetch-Site": "same-origin"}).json()["cle"]
+        self.client.post("/api/extension/revoquer", headers={"Sec-Fetch-Site": "same-origin"})
+        nu = self.client.__class__(self.web.app)
+        r = nu.post("/api/generer", headers={"X-Qandi-Cle": cle},
+                    json={"texte": "o" * 240})
+        self.assertEqual(r.status_code, 401)
+        self.assertEqual(self.client.get("/suivre").status_code, 200)
+
+    def test_en_refaire_une_invalide_la_precedente(self):
+        entete = {"Sec-Fetch-Site": "same-origin"}
+        vieille = self.client.post("/api/extension/cle", headers=entete).json()["cle"]
+        neuve = self.client.post("/api/extension/cle", headers=entete).json()["cle"]
+        self.assertNotEqual(vieille, neuve)
+        self.assertIsNone(self.comptes.resoudre_cle(vieille))
+        self.assertEqual(self.comptes.resoudre_cle(neuve), self.alice.utilisateur)
+
+    def _file(self):
+        from cvgen.web.file import file as travail
+
+        avant = (list(travail.attente), travail.compteur)
+
+        def rendre():
+            with travail.verrou:
+                travail.attente, travail.compteur = avant
+            while not travail.jobs.empty():
+                travail.jobs.get_nowait()
+                travail.jobs.task_done()
+
+        self.addCleanup(rendre)
+        return travail
 
 
 if __name__ == "__main__":

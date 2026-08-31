@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="fr" data-theme="clair">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% if mode == 'creer' %}Créer un compte{% else %}Entrer{% endif %} — Qandi</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='15' fill='%23456135'/><text x='16' y='23' font-size='20' font-family='Georgia,serif' fill='%23f4f0e2' text-anchor='middle'>Q</text></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&family=Hanken+Grotesk:wght@400;500;600&family=DM+Mono:wght@400;500&display=swap">
+  <link rel="stylesheet" href="/static/atelier.css">
+  <link rel="stylesheet" href="/static/mise-en-page.css">
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem("qandi-theme");
+        document.documentElement.dataset.theme = t === "sombre" ? "sombre" : "clair";
+      } catch (e) { /* navigation privee : on reste en clair */ }
+    })();
+  </script>
+</head>
+<body>
+
+{#
+  CETTE PAGE N'ETEND PAS base.html, ET CE N'EST PAS UN OUBLI. La coquille porte
+  les quatre onglets et le compteur de candidatures — donc elle interroge la
+  base. Ici il n'y a encore personne : `comptes.total` n'existe pas, et une
+  navigation vers Suivre depuis l'ecran de connexion ne mene qu'a l'ecran de
+  connexion. On garde les memes jetons, les memes primitives et le meme
+  logotype ; c'est la coquille applicative qui n'a pas lieu d'etre.
+#}
+<style>
+  .porte { min-height: 100vh; display: grid; grid-template-rows: auto 1fr;
+           background: var(--papier); }
+  .porte__entete { height: 70px; display: flex; align-items: center;
+                   justify-content: space-between; padding: 0 36px; }
+  /* 40 px en bas et non 80 : la carte plus sa note font 712 px de haut,
+     ce qui tient dans une fenetre de 720 sans faire defiler. Un ecran de
+     connexion qui defile fait chercher un bouton qui est deja la. */
+  .porte__corps { display: grid; place-items: center; padding: 8px 24px 40px; }
+
+  .porte__bloc { width: 100%; max-width: 428px; }
+  /* Le mot d'accueil est en serif comme tous les titres de l'outil : c'est la
+     voix, elle ne change pas parce qu'on n'est pas encore entre. */
+  .porte h1 { font: 400 var(--t-2xl)/1.16 var(--serif); margin: 0 0 8px; }
+  .porte__mot { margin: 0 0 26px; font-size: 15px; line-height: 1.65; color: var(--encre-2); }
+
+  .porte__champs { display: flex; flex-direction: column; gap: 16px; }
+  /* Le libelle est au-dessus et reste visible. Un placeholder qui tient lieu
+     d'etiquette disparait des qu'on tape — au moment precis ou on verifie ce
+     qu'on est en train de remplir. */
+  .porte__etiquette { display: block; font-size: 13.5px; margin: 0 0 7px; }
+  .porte .btn--plein { width: 100%; margin-top: 4px; }
+
+  /* Le refus appartient a la famille terre : c'est une limite, pas une alerte
+     decorative. Il porte aussi son point, comme les retours de l'application. */
+  .porte__refus { display: flex; align-items: flex-start; gap: 12px;
+                  margin: 0 0 22px; padding: 14px 17px;
+                  background: var(--terre-pale); border-radius: var(--r-carte);
+                  font-size: 14px; line-height: 1.55; }
+  .porte__refus i { width: 9px; height: 9px; margin-top: 6px; flex-shrink: 0;
+                    border-radius: var(--r-bol); background: var(--terre); }
+
+  .porte__pied { margin: 24px 0 0; font-size: 14px; color: var(--encre-2); }
+  .porte__pied a { font-weight: 500; }
+
+  .porte__note { margin: 30px 0 0; padding-top: 20px; font-size: 13px;
+                 line-height: 1.6; color: var(--encre-2); }
+
+  @media (max-width: 560px) {
+    .porte__entete { padding: 0 20px; }
+    .porte__corps { padding: 4px 20px 40px; }
+  }
+</style>
+
+<div class="porte">
+  <header class="porte__entete">
+    <div class="marque">Qand<span>i</span></div>
+    <button class="theme" id="theme" aria-label="Basculer le thème" title="Basculer clair / sombre">
+      <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor"
+           stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M15.5 12.2A6.5 6.5 0 0 1 7.8 4.5a6.5 6.5 0 1 0 7.7 7.7Z"></path>
+      </svg>
+    </button>
+  </header>
+
+  <main class="porte__corps">
+    <div class="porte__bloc">
+      <section class="panneau">
+        <div class="bandeau {% if mode == 'creer' %}bandeau--avocat{% endif %}">
+          <h1>{% if mode == 'creer' %}Créer un compte{% else %}Entrer{% endif %}</h1>
+          <p class="porte__mot" style="margin:5px 0 0">
+            {% if mode == 'creer' %}
+              Ton profil, tes offres et tes CV restent à toi&nbsp;: aucun autre compte
+              ne peut les lire, et ce n’est pas une promesse — c’est la base qui refuse.
+            {% else %}
+              Tes candidatures t’attendent là où tu les as laissées.
+            {% endif %}
+          </p>
+        </div>
+
+        <div class="panneau__corps">
+          {% if souci %}
+            <p class="porte__refus" role="alert"><i aria-hidden="true"></i><span>{{ souci }}</span></p>
+          {% endif %}
+
+          <form method="post" action="{% if mode == 'creer' %}/creer{% else %}/entrer{% endif %}"
+                class="porte__champs">
+            <div>
+              <label class="porte__etiquette" for="courriel">Adresse courriel</label>
+              <span class="champ">
+                <input id="courriel" name="courriel" type="email" required autocomplete="email"
+                       autocapitalize="none" spellcheck="false" autofocus
+                       value="{{ courriel or '' }}" placeholder="toi@exemple.fr">
+              </span>
+            </div>
+
+            <div>
+              <label class="porte__etiquette" for="motdepasse">Mot de passe</label>
+              <span class="champ">
+                <input id="motdepasse" name="motdepasse" type="password" required
+                       autocomplete="{% if mode == 'creer' %}new-password{% else %}current-password{% endif %}"
+                       minlength="{% if mode == 'creer' %}10{% else %}1{% endif %}"
+                       placeholder="{% if mode == 'creer' %}dix caractères au minimum{% else %}··········{% endif %}">
+              </span>
+            </div>
+
+            <button type="submit" class="btn btn--plein">
+              {% if mode == 'creer' %}Créer mon compte{% else %}Entrer{% endif %}
+            </button>
+          </form>
+
+          <p class="porte__pied">
+            {% if mode == 'creer' %}
+              Déjà un compte&nbsp;? <a href="/entrer">Entrer</a>
+            {% else %}
+              Pas encore de compte&nbsp;? <a href="/creer">En créer un</a>
+            {% endif %}
+          </p>
+        </div>
+      </section>
+
+      {#
+        Dit une fois, ici, parce que c'est ici qu'on decide de confier ses
+        donnees. Ce n'est pas une mention legale : c'est ce que le code fait.
+      #}
+      <p class="porte__note">
+        Ton mot de passe ne transite que vers l’authentification&nbsp;: Qandi ne le
+        stocke pas et ne le lit jamais. Le navigateur ne reçoit qu’un identifiant
+        de session, qui s’efface à la déconnexion.
+      </p>
+    </div>
+  </main>
+</div>
+
+<script>
+  // Le meme bouton que dans l'application, et la meme cle de stockage : le
+  // theme choisi ici est celui qu'on retrouve une fois entre.
+  (function () {
+    var b = document.getElementById("theme");
+    if (!b) return;
+    b.addEventListener("click", function () {
+      var r = document.documentElement;
+      var suivant = r.dataset.theme === "sombre" ? "clair" : "sombre";
+      r.dataset.theme = suivant;
+      try { localStorage.setItem("qandi-theme", suivant); } catch (e) { /* rien */ }
+    });
+  })();
+</script>
+</body>
+</html>

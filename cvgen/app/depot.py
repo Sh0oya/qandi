@@ -28,9 +28,8 @@ from pathlib import Path
 from cvgen.adapters import llm as llm
 from cvgen.app.ingest import _normalise
 from cvgen.core.cv.depot import DEPOT_SCHEMA, verifier
-from cvgen.settings import OUT_DIR, Config
-
-DEPOTS = OUT_DIR / ".depots"
+from cvgen.app import espace
+from cvgen.settings import Config
 
 # Un CV tient tres large dans 20 000 caracteres. Au-dela, ce n'est plus un CV : c'est
 # un portfolio, une these, ou un fichier qui n'a rien a faire la.
@@ -120,9 +119,9 @@ def analyser(texte: str, config: Config, on_usage=None) -> dict:
 
 def enregistrer(propose: dict, nom_fichier: str) -> Path:
     """Range la proposition a part, jamais dans le profil."""
-    DEPOTS.mkdir(parents=True, exist_ok=True)
+    espace.depots().mkdir(parents=True, exist_ok=True)
     cle = f"{int(time.time())}-{_ardoise(nom_fichier)}.json"
-    chemin = DEPOTS / cle
+    chemin = espace.depots() / cle
     chemin.write_text(
         json.dumps({"fichier": nom_fichier, "propose": propose}, ensure_ascii=False, indent=1),
         encoding="utf-8",
@@ -138,9 +137,9 @@ def _ardoise(nom: str) -> str:
 
 def dernier() -> dict | None:
     """La proposition la plus recente, ou None."""
-    if not DEPOTS.exists():
+    if not espace.depots().exists():
         return None
-    fichiers = sorted(DEPOTS.glob("*.json"))
+    fichiers = sorted(espace.depots().glob("*.json"))
     if not fichiers:
         return None
     try:

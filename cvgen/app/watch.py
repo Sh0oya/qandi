@@ -37,9 +37,8 @@ from pathlib import Path
 
 from cvgen.adapters import offers as connectors
 from cvgen.core.adresse import adresse_publique, scheme_permis
-from cvgen.settings import OUT_DIR, PROFILE_JSON
-
 from . import applications as _apps
+from . import espace
 from cvgen.adapters.offers.base import UA, ConnectorError
 
 # `.scout.json` a disparu : les offres vivent desormais dans le magasin unique.
@@ -145,8 +144,8 @@ def load_config() -> dict:
     recherche, elle n'a rien a faire dans le prompt du modele.
     """
     try:
-        raw = json.loads(PROFILE_JSON.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+        raw = json.loads(espace.profil_json().read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError, espace.HorsLocataire):
         return dict(DEFAULT_VEILLE)
     veille = raw.get("veille")
     if not isinstance(veille, dict):
@@ -461,8 +460,8 @@ def _profile_raw() -> dict:
     sert a construire des requetes.
     """
     try:
-        return json.loads(PROFILE_JSON.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+        return json.loads(espace.profil_json().read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError, espace.HorsLocataire):
         return {}
 
 
@@ -586,15 +585,9 @@ def _dedupe(offers: list[Offer], log) -> list[Offer]:
 # fichiers qui laissait 51 CV sans offre et 53 offres sans CV.
 
 
-def _app_id(offer_id: str) -> str:
-    """Identifiant stable d'une candidature issue d'une offre."""
-    oid = str(offer_id)
-    return oid if oid.startswith("offre-") else f"offre-{oid}"
-
-
 def _vers_application(offer: Offer) -> _apps.Application:
     return _apps.Application(
-        id=_app_id(offer.id),
+        id="",                  # la base attribue l'uuid : voir plus bas
         company=offer.company, job_title=offer.title, location=offer.location,
         url=offer.url, source=offer.source, posted=offer.posted,
         relevance=offer.score, reasons=list(offer.reasons),
@@ -618,50 +611,71 @@ def _vers_offre(a: _apps.Application) -> Offer:
     )
 
 
+# L'ANCIEN `_app_id` A DISPARU, ET C'EST LE PASSAGE EN BASE QUI L'A TUE. Il
+# fabriquait `offre-<id de la source>` pour qu'un rescan retrouve la meme ligne.
+# C'etait un identifiant qui portait sa provenance — donc une donnee dans une
+# cle, exactement ce que la reprise a passe son temps a defaire. L'identifiant
+# vient maintenant de `gen_random_uuid()`, et le rapprochement se fait sur ce
+# qui identifie reellement une offre pour un candidat : son lien.
+#
+# CE N'EST PAS UNE CONTRAINTE D'UNICITE, ET LA DIFFERENCE COMPTE. Les donnees
+# reelles refusaient `unique (utilisateur, url)` : neuf candidatures partagent
+# `jobs.example.com`, et cinq sont de vraies re-candidatures chez le meme
+# employeur. On rapproche donc au scan, ou une correspondance approximative est
+# utile, sans l'imposer au schema, ou elle serait fausse.
+def _par_url(toutes: list[_apps.Application]) -> dict[str, _apps.Application]:
+    return {a.url: a for a in toutes if a.url}
+
+
 def save(offers: list[Offer]) -> None:
     """Verse les resultats d'un scan dans le magasin unique.
 
     Une offre deja connue est *rafraichie*, pas remplacee : la pertinence et la
-    fraicheur viennent de la source, mais la pre-evaluation, l'etape du pipeline et
-    le document eventuel ont ete acquis et ne doivent jamais etre effaces par un
-    nouveau scan.
+    fraicheur viennent de la source, mais la pre-evaluation, l'etape du pipeline
+    et le document eventuel ont ete acquis et ne doivent jamais etre effaces par
+    un nouveau scan.
+
+    UNE ECRITURE PAR OFFRE CHANGEE, PLUS UNE REECRITURE DU MAGASIN ENTIER. La
+    version fichier rendait ~680 Ko a chaque scan, y compris quand rien n'avait
+    bouge.
     """
-    toutes = _apps.load()
-    par_id = {a.id: a for a in toutes}
-    par_url = {a.url: a for a in toutes if a.url}
+    connues = _par_url(_apps.load())
 
     for offer in offers:
-        cible = par_id.get(_app_id(offer.id)) or (par_url.get(offer.url) if offer.url else None)
+        cible = connues.get(offer.url) if offer.url else None
         if cible is None:
-            nouvelle = _vers_application(offer)
-            toutes.append(nouvelle)
-            par_id[nouvelle.id] = nouvelle
-            if nouvelle.url:
-                par_url[nouvelle.url] = nouvelle
+            creee = _apps.upsert(_vers_application(offer))
+            if creee.url:
+                connues[creee.url] = creee
             continue
-        # Ce qui vient de la source se rafraichit.
-        cible.relevance = offer.score
-        cible.reasons = list(offer.reasons)
-        cible.posted = offer.posted or cible.posted
-        cible.location = offer.location or cible.location
-        cible.source = cible.source or offer.source
-        # Ce qui a ete acquis se preserve.
-        if cible.match_estimate is None:
-            cible.match_estimate = offer.match_estimate
-        if cible.trajectory_estimate is None:
-            cible.trajectory_estimate = offer.trajectory_estimate
-        cible.verdict = cible.verdict or offer.verdict
 
-    _apps.save(toutes)
+        change: dict = {
+            "pertinence": offer.score,
+            "motifs": [str(r) for r in offer.reasons if str(r).strip()],
+        }
+        if offer.posted:
+            change["publiee_le"] = offer.posted[:10]
+        if offer.location:
+            change["lieu"] = offer.location
+        if not cible.source and offer.source:
+            change["source"] = offer.source
+        # Ce qui a ete acquis se preserve.
+        if cible.match_estimate is None and offer.match_estimate is not None:
+            change["match_estime"] = offer.match_estimate
+        if cible.trajectory_estimate is None and offer.trajectory_estimate is not None:
+            change["trajectoire_estimee"] = offer.trajectory_estimate
+        if not cible.verdict and offer.verdict:
+            change["verdict"] = offer.verdict
+        _apps.mettre_a_jour(cible.id, change)
 
 
 def load() -> dict:
     """Deux listes pour l'interface : ce qui reste a traiter, ce qui a un CV.
 
-    La separation ne repose plus sur un statut a maintenir a la main mais sur un fait
-    verifiable : la candidature a-t-elle un document.
+    La separation ne repose pas sur un statut a maintenir a la main mais sur un
+    fait verifiable : la candidature a-t-elle un document.
     """
-    actives = [a for a in _apps.load() if not a.archived]
+    actives = _apps.load(inclure_ecartees=False)
     a_traiter = [_vers_offre(a).as_dict() for a in actives if not a.has_document]
     redigees = [_vers_offre(a).as_dict() for a in actives if a.has_document]
     a_traiter.sort(key=lambda o: (-int(o.get("score", 0)), str(o.get("company", "")).lower()))
@@ -673,50 +687,60 @@ def load() -> dict:
 def add_from_url(url: str) -> Offer:
     """Importe une offre par son lien et la place en tete de la liste de travail."""
     offer = from_url(url)
-    for a in _apps.load():
-        if a.id == _app_id(offer.id) or (a.url and a.url == offer.url):
-            raise ScoutError(f"cette offre est deja dans ta liste ({a.company})")
+    if offer.url:
+        for a in _apps.load():
+            if a.url and a.url == offer.url:
+                raise ScoutError(f"cette offre est deja dans ta liste ({a.company})")
     offer.score = 90            # un lien ajoute a la main est une intention forte
     offer.reasons = ["ajoutee par lien"]
-    _apps.upsert(_vers_application(offer))
+    creee = _apps.upsert(_vers_application(offer))
+    # L'identifiant rendu est celui de la BASE : c'est lui que l'interface
+    # renverra pour demander une redaction, et il n'existait pas avant l'insert.
+    offer.id = creee.id
     return offer
 
 
-def update(offer_id: str, fields: dict) -> None:
+# Les champs que la pre-evaluation ecrit, traduits une seule fois. Sans cette
+# table, `update()` posait des noms de champs Python dans un `update` SQL et la
+# base repondait « column match_estimate does not exist » — au milieu d'une
+# passe d'evaluation, donc sur une offre au hasard.
+_PRESCORE_VERS_BASE = {
+    "match_estimate": "match_estime",
+    "trajectory_estimate": "trajectoire_estimee",
+    "verdict": "verdict",
+    "apports": "apports",
+    "impasses": "impasses",
+}
+
+
+def update(candidature_id: str, fields: dict) -> None:
     """Applique une pre-evaluation a une candidature."""
-    toutes = _apps.load()
-    for a in toutes:
-        if a.id == _app_id(offer_id):
-            for cle, valeur in fields.items():
-                if hasattr(a, cle):
-                    setattr(a, cle, valeur)
-            break
-    _apps.save(toutes)
+    change = {_PRESCORE_VERS_BASE[k]: v for k, v in fields.items()
+              if k in _PRESCORE_VERS_BASE}
+    _apps.mettre_a_jour(candidature_id, change)
 
 
 def pending_prescore() -> list[dict]:
     """Candidatures sans CV et sans pre-evaluation : celles qui meritent une passe."""
-    return [_vers_offre(a).as_dict() for a in _apps.load()
-            if not a.archived and not a.has_document and a.match_estimate is None]
+    return [_vers_offre(a).as_dict() for a in _apps.load(inclure_ecartees=False)
+            if not a.has_document and a.match_estimate is None]
 
 
 def set_status(ids: list[str], status: str) -> int:
     """Compatibilite avec l'ancien vocabulaire de statuts.
 
-    `ignore` devient un archivage, ce qui est ce qu'il a toujours voulu dire : ecarter
-    une piste n'est pas se faire refuser. `envoye` n'existe plus comme statut : la
-    presence d'un document en tient lieu, et un fait vaut mieux qu'un drapeau.
+    `ignore` devient un archivage, ce qui est ce qu'il a toujours voulu dire :
+    ecarter une piste n'est pas se faire refuser. `envoye` n'existe plus comme
+    statut : la presence d'un document en tient lieu, et un fait vaut mieux
+    qu'un drapeau.
     """
-    cibles = [_app_id(i) for i in ids]
     if status == "ignore":
-        return _apps.archive(cibles, True)["changed"]
+        return _apps.archive(list(ids), True)["changed"]
     if status in ("nouveau", "restore"):
-        return _apps.archive(cibles, False)["changed"]
+        return _apps.archive(list(ids), False)["changed"]
     return 0
 
 
-def find(offer_id: str) -> Offer | None:
-    for a in _apps.load():
-        if a.id == _app_id(offer_id):
-            return _vers_offre(a)
-    return None
+def find(candidature_id: str) -> Offer | None:
+    a = _apps.get(candidature_id)
+    return _vers_offre(a) if a else None

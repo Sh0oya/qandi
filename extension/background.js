@@ -113,7 +113,7 @@ async function dire(etat) {
 async function envoyer(charge, port, cle) {
   const reponse = await fetch(`http://127.0.0.1:${port}/api/generer`, {
     method: "POST",
-    headers: { "Content-Type": "application/json", "X-Qandi-Jeton": cle },
+    headers: { "Content-Type": "application/json", "X-Qandi-Cle": cle },
     body: JSON.stringify({
       texte: charge.texte,
       url: charge.url,
@@ -128,6 +128,16 @@ async function envoyer(charge, port, cle) {
       refus.refuse = true;
       refus.cle = true;      // ce n'est pas la charge qui est en cause
       throw refus;
+    }
+    // 409 : la cle est bonne, mais personne n'est connecte cote serveur. Le
+    // travail de fond emprunte la session de la personne plutot que la cle de
+    // service — sans quoi une generation pourrait se rattacher a l'offre d'un
+    // autre compte. La capture RESTE donc en file : elle partira au prochain
+    // reveil, une fois Qandi ouvert. C'est le seul refus qu'on ne jette pas.
+    if (reponse.status === 409) {
+      const attente = new Error("ouvre Qandi dans un onglet : la capture attend");
+      attente.refuse = false;
+      throw attente;
     }
     try {
       const corps = await reponse.json();

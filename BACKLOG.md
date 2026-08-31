@@ -4,8 +4,10 @@
 Il n'existe pas pour documenter : il existe pour qu'on n'oublie rien et qu'on ne
 refasse pas deux fois un arbitrage déjà tranché.*
 
-**État au 30 août 2026** — 114 tests Python, 22 tests Node. Données en base, isolation prouvée. L'application, elle, lit toujours le JSON local.
-Cinq écrans, une extension, un dépôt de CV. Mono-utilisateur.
+**État au 31 août 2026** — 161 tests Python, 22 tests Node. **Multi-locataire, de bout en bout.**
+L'application lit et écrit dans Postgres avec le JWT de la personne ; un second compte réel,
+face aux 113 candidatures en base, en voit zéro (`supabase/verifier_application.py`).
+Cinq écrans, une extension, un dépôt de CV, des comptes.
 
 Légende : `[ ]` à faire · `[~]` en cours · `[x]` fait · `[!]` bloqué sur quelqu'un d'autre
 
@@ -38,13 +40,21 @@ Légende : `[ ]` à faire · `[~]` en cours · `[x]` fait · `[!]` bloqué sur q
 - [x] **Ancien serveur supprimé** — plus d'écriture concurrente entre processus
 - [x] **Identité des candidatures** — les 113 portent un uuid, et le document est rangé sous `<uid>/<uuid>.pdf`. Le patronyme ne survit ni dans l'identifiant ni dans la clé de stockage
 - [x] **Supabase : schéma + RLS** — `supabase/001_socle.sql`, appliqué sur le projet le 30/08. Relu sous trois angles : 30 trouvailles, 19 retenues
-- [ ] **Authentification** — remplace le jeton unique global. `jeton_ok` n'est pas durcissable, il est à jeter
+- [x] **Authentification** — `jeton_ok` est jeté. Comptes Supabase, session opaque en cookie httponly, le JWT ne quitte jamais le serveur. Une session sortie est morte, là où un JWT resterait valable une heure
 - [x] **Migration faite** — 113 candidatures (dont 8 offres résiduelles récupérées), 58 documents, 95 questions typées, chronologie préservée sur 27 jours distincts. Isolation vérifiée avec un second locataire : aucune fuite
-- [ ] **Propriété sur les cinq points sans contrôle** : `/fichier`, `set_stage`, `archive`, `counts()`, `depot.dernier()`
-- [ ] **File de travail par locataire** — objet unique aujourd'hui : le fil d'activité de l'accueil montrerait à B les entreprises et intitulés de A. Aucune disposition de répertoires ne corrige ça
-- [ ] **Profil et corpus par locataire** — `PROFILE_JSON`, `CORPUS_TXT`, `OUT_DIR` sont des constantes dérivées de `__file__`
-- [ ] **Cookie `secure`** au moment exact du déploiement
-- [ ] **Quota par utilisateur** — le coût est strictement linéaire en usage ; un seul utilisateur non plafonné annule la marge de quinze abonnés
+- [x] **Propriété sur les cinq points sans contrôle** — les cinq passent par le RLS, aucun ne porte de filtre écrit à la main. `/fichier` ne reçoit même plus de chemin : il reçoit un identifiant de candidature, et la clé de stockage sort de la ligne
+- [x] **Le worker n'utilise pas la clé de service** — il emprunte la session de la personne. Sous BYPASSRLS, le `load()` qui rapproche une génération d'une offre par son URL aurait rendu les candidatures de tout le monde, et un CV se serait rattaché à l'offre d'un autre
+- [x] **File de travail par locataire** — chaque travail porte son propriétaire, `instantane(uid)` filtre file, attente, actif et **historique**. Le fil d'activité était la vraie fuite : il porte le nom de l'entreprise et la note. Ce qui tourne pour un autre se voit (`occupee`) sans qu'un mot de son contenu passe
+- [x] **Profil et corpus par locataire** — `cvgen/app/espace.py`. Ce ne sont plus des constantes mais des fonctions **qui lèvent** quand on ne dit pas de qui on parle. Pas de valeur par défaut : un oubli plante, il ne fuit pas
+- [~] **Cookie `secure`** — le code le pose déjà, `QANDI_HTTPS=1` l'active. Reste à le mettre à 1 le jour du déploiement, et pas avant : en local le serveur est en clair, un cookie `secure` n'y serait jamais renvoyé et personne ne pourrait entrer
+- [~] **Quota par utilisateur** — les colonnes existent (`profil.generations_du_mois`, `mois_compte`, dans `002_extension.sql`) pour que la mesure commence maintenant. Rien ne les lit encore : le coût est strictement linéaire en usage, un seul utilisateur non plafonné annule la marge de quinze abonnés
+
+### Ce qui reste avant d'ouvrir à quelqu'un d'autre
+
+- [ ] **Appliquer `supabase/002_extension.sql`** dans l'éditeur SQL du projet — sans lui, la clé d'extension n'a pas de colonne où vivre et Réglages affiche « Aucune clé » quoi qu'on fasse
+- [ ] **`python supabase/reprise_fichiers.py --compte …  --vraiment`** — range `profile/` et `out/.depots` dans `donnees/<uid>/`. Il copie, il ne déplace pas
+- [ ] **Les sessions vivent en mémoire** — un redémarrage déconnecte tout le monde. Acceptable à un processus ; à deux, ce dictionnaire devient une table et rien d'autre ne bouge
+- [ ] **Une capture d'extension échoue si aucun onglet Qandi n'est ouvert** — conséquence assumée du refus d'utiliser la clé de service en tâche de fond. À corriger avec un vrai jeton de service par locataire, pas en abaissant la garde
 
 ### Avant d'ouvrir les vannes
 
@@ -123,12 +133,12 @@ Légende : `[ ]` à faire · `[~]` en cours · `[x]` fait · `[!]` bloqué sur q
 
 ## Dette et détails
 
-- [ ] **Perf** : `/accueil` analyse le magasin de 340 Ko environ **huit fois par affichage** (`page()` évalue `counts()` systématiquement, `counts()` appelle `load()` trois fois). Disparaît avec Postgres
-- [ ] **Perf** : `save()` réécrit tout le magasin + une copie pour changer un champ — ~680 Ko par glisser-déposer. Disparaît avec Postgres
-- [ ] **Bug déjà écrit, en attente de son cas** : l'interface passe `Entry.key` (= `id`) à `resolve_pdf`, pas `document_key`. Dès qu'une génération se rattache à une offre déjà repérée, `id` reste `offre-xxx` et « voir le PDF » rend 404
-- [ ] **`last_run()` ment** : présente `saved_at` comme la date de veille alors que c'est la dernière écriture quelconque. Déplacer une carte rajeunit le « dernier scan »
-- [ ] **Course sur `corpus.txt`** : `ingest.build()` le réécrit pendant que `generate()` le lit. Évitée aujourd'hui par un refus de la file, qui disparaîtra en multi-locataire
-- [ ] **La consigne anti-injection écrit dans `missing_info`** — deux entrées de la base disent seulement « aucune instruction suspecte détectée ». Un non-événement occupe une place dans une file de dix. Champ dédié
+- [x] **Perf** : `/accueil` analysait le magasin **huit fois par affichage**. `counts()` est une requête, et elle ne relit plus rien
+- [x] **Perf** : `save()` réécrivait tout le magasin pour changer un champ — ~680 Ko par glisser-déposer. Un `update` touche une ligne
+- [x] **Bug déjà écrit, en attente de son cas** : l'interface passait `Entry.key` à `resolve_pdf` qui attendait `document_key`. `resolve_pdf` n'existe plus, et le client ne fournit plus de chemin du tout
+- [x] **`last_run()` mentait** : il rendait `saved_at`, la dernière écriture quelconque, donc déplacer une carte rajeunissait le « dernier scan ». C'est `cree_le` de la candidature la plus récente, qui ne bouge pas quand on modifie une ligne
+- [x] **La consigne anti-injection écrivait dans `missing_info`** — les non-événements (« aucune instruction suspecte détectée ») sont écartés avant de devenir des questions
+- [ ] **Course sur `corpus.txt`** : `ingest.build()` le réécrit pendant que `generate()` le lit. Le refus de la file est maintenant **par locataire**, donc il ne couvre plus le cas où la même personne lance les deux depuis deux onglets
 - [ ] **Le contrat n'est versionné nulle part** — après un changement de forme, rien dans les données ne dit à quelle version une entrée obéit
 - [ ] **`judge` jette ses motifs de refus** — le panneau « écartées » est vide par honnêteté
 - [ ] **Polices non auto-hébergées** — `cvgen/web/static/fonts/` existe et est vide ; l'application tire Newsreader, Hanken Grotesk et DM Mono de Google Fonts à chaque page
@@ -150,4 +160,9 @@ Légende : `[ ]` à faire · `[~]` en cours · `[x]` fait · `[!]` bloqué sur q
 7. **Une animation CSS l'emporte sur le style en ligne.** Un `fill: both` jamais nettoyé écrase la position d'un élément qu'on déplace à la main.
 8. **`compare_digest` lève sur du non-ASCII** — comparer des octets.
 9. **Les cookies ignorent le port.** `samesite` raisonne en *site* : `127.0.0.1:3000` et `127.0.0.1:8765` sont le même site.
-10. **Ne jamais tester sur `out/.applications.json`.** Instance jetable à données inventées, port séparé.
+10. **Ne jamais tester sur les données réelles.** Instance jetable, base en mémoire, port séparé.
+11. **Un heredoc mange les échappements.** `\n` dans un patch appliqué par heredoc devient une vraie fin de ligne — et `str.replace` qui ne trouve rien ne dit rien. Écrire le script dans un fichier.
+12. **Un double de test permissif ne prouve rien.** `tests/faux_supabase.py` applique le RLS : un faux qui rend tout laisserait passer la requête sans clause de propriétaire, celle-là même qu'on cherche.
+13. **Un en-tête HTTP est du latin-1.** « Sillage — SE EMEA » dans un `Content-Disposition` levait `UnicodeEncodeError`, donc 500 sur le téléchargement, pour un intitulé parfaitement ordinaire.
+14. **`contextvars` ne traverse pas un `threading.Thread`.** Le worker et les threads de veille reposent le contexte eux-mêmes. Une dépendance FastAPI `def` non plus : elle s'exécute dans un autre thread du pool que la route.
+15. **La clé de service annule le RLS jusque dans le worker.** Un `load()` sans filtre y rend les candidatures de tous les locataires.

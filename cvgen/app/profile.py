@@ -18,7 +18,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from cvgen.settings import CORPUS_TXT, PROFILE_JSON
+from cvgen.app import espace
 
 # Seules ces cles racines partent vers le modele.
 ALLOWED_KEYS = [
@@ -51,15 +51,15 @@ class SourceError(RuntimeError):
 
 
 def load_profile() -> dict:
-    if not PROFILE_JSON.exists():
+    if not espace.profil_json().exists():
         raise SourceError(
-            f"profil introuvable : {PROFILE_JSON}\n"
+            f"profil introuvable : {espace.profil_json()}\n"
             "Depose ton JSON de profil a cet emplacement."
         )
     try:
-        raw = json.loads(PROFILE_JSON.read_text(encoding="utf-8"))
+        raw = json.loads(espace.profil_json().read_text(encoding="utf-8"))
     except json.JSONDecodeError as exc:
-        raise SourceError(f"{PROFILE_JSON.name} n'est pas un JSON valide : {exc}") from exc
+        raise SourceError(f"{espace.profil_json().name} n'est pas un JSON valide : {exc}") from exc
 
     filtered: dict = {}
     for key in ALLOWED_KEYS:
@@ -87,19 +87,19 @@ def load_rules() -> list:
     """
     from cvgen.core import rules as _rules
 
-    if not PROFILE_JSON.exists():
+    if not espace.profil_json().exists():
         return []
     try:
-        raw = json.loads(PROFILE_JSON.read_text(encoding="utf-8"))
+        raw = json.loads(espace.profil_json().read_text(encoding="utf-8"))
     except json.JSONDecodeError:
         return []
     return _rules.derive(raw)
 
 
 def load_corpus() -> str:
-    if not CORPUS_TXT.exists():
+    if not espace.corpus_txt().exists():
         return ""
-    return CORPUS_TXT.read_text(encoding="utf-8", errors="replace").strip()
+    return espace.corpus_txt().read_text(encoding="utf-8", errors="replace").strip()
 
 
 def profile_block() -> str:
@@ -122,15 +122,14 @@ def profile_block() -> str:
 
 
 def corpus_status() -> str:
-    if not CORPUS_TXT.exists():
+    if not espace.corpus_txt().exists():
         return "corpus absent (lance : python -m cvgen ingest)"
-    size = CORPUS_TXT.stat().st_size
-    return f"corpus {CORPUS_TXT.name} : {size // 1024} Ko"
+    size = espace.corpus_txt().stat().st_size
+    return f"corpus {espace.corpus_txt().name} : {size // 1024} Ko"
 
 
 def sources_present() -> list[Path]:
-    from cvgen.settings import SOURCES_DIR
-
-    if not SOURCES_DIR.exists():
+    dossier = espace.sources()
+    if not dossier.exists():
         return []
-    return sorted(p for p in SOURCES_DIR.iterdir() if p.suffix.lower() == ".pdf")
+    return sorted(p for p in dossier.iterdir() if p.suffix.lower() == ".pdf")
