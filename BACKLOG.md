@@ -4,7 +4,7 @@
 Il n'existe pas pour documenter : il existe pour qu'on n'oublie rien et qu'on ne
 refasse pas deux fois un arbitrage déjà tranché.*
 
-**État au 31 août 2026** — 253 tests Python, 22 tests Node. **Multi-locataire, de bout en bout.**
+**État au 3 septembre 2026** — 274 tests Python, 22 tests Node. **Multi-locataire, de bout en bout.**
 L'application lit et écrit dans Postgres avec le JWT de la personne ; un second compte réel,
 face aux 113 candidatures en base, en voit zéro (`supabase/verifier_application.py`).
 Le profil a quitté le disque pour la base. Un compte neuf passe par un parcours de
@@ -63,9 +63,9 @@ ils appellent le modèle, ce qu'aucune suite de tests ne fait.
 
 ### Ce qui reste avant d'ouvrir à quelqu'un d'autre
 
-- [ ] **Appliquer `supabase/002_extension.sql` puis `003_profil.sql`** dans l'éditeur SQL du projet. Vérifié le 31/08 : aucune des deux n'est passée. Sans elles, la clé d'extension n'a pas de colonne où vivre, et le parcours de bienvenue retombe sur une déduction à partir du contenu — il fonctionne, mais ne se reprend pas au bon endroit et la visite guidée se remontre à chaque fois
+- [x] **Appliquer `supabase/002_extension.sql` puis `003_profil.sql`** dans l'éditeur SQL du projet. Passées depuis, et `verifier_application.py` les exerce. Sans elles, la clé d'extension n'a pas de colonne où vivre, et le parcours de bienvenue retombe sur une déduction à partir du contenu — il fonctionne, mais ne se reprend pas au bon endroit et la visite guidée se remontre à chaque fois
 - [x] **`reprise_fichiers.py`** — fait. `profile/` et `out/.depots` sont sous `donnees/<uid>/`
-- [ ] **`python supabase/reprise_profil.py --compte … --vraiment`** — charge `profile.json` et `corpus.txt` dans `profil.contenu` / `profil.corpus`. **Sans ça, le compte de Mathieu est vu comme neuf** : le tableau de bord renvoie au parcours de bienvenue et une génération échoue sur « ton profil est vide »
+- [x] **`python supabase/reprise_profil.py --compte … --vraiment`** — charge `profile.json` et `corpus.txt` dans `profil.contenu` / `profil.corpus`. **Sans ça, le compte de Mathieu est vu comme neuf** : le tableau de bord renvoie au parcours de bienvenue et une génération échoue sur « ton profil est vide »
 - [x] **Jusqu'à dix CV d'un coup** — `core/cv/fusion.py` les rapproche AVANT que le modèle ne reprenne la parole : une expérience vue dans huit CV est une ligne avec huit sources, et les questions se dédoublonnent par mots porteurs plutôt que par comparaison exacte. Le compte de sources n'est pas décoratif : une information confirmée par plusieurs documents vaut plus qu'une vue une fois
 - [ ] **Le corpus en base est encore lettre-espacé** — 86 256 signes, 31 % d'espaces. Les extractions neuves sont déserrées (−46 %), mais celui-là a perdu ses frontières de mots avant d'arriver : il n'est pas récupérable, il faut redéposer les CV sources
 - [ ] **Les sessions vivent en mémoire** — un redémarrage déconnecte tout le monde. Acceptable à un processus ; à deux, ce dictionnaire devient une table et rien d'autre ne bouge
@@ -113,12 +113,17 @@ ils appellent le modèle, ce qu'aucune suite de tests ne fait.
   `Candidate Fit` **ne bouge pas**. L'IA n'a pas rendu le candidat meilleur, elle
   l'a mieux présenté.
 
-- [~] **4. Cible de carrière par utilisateur, de bout en bout**
-  Le modèle de données est fait (`core/cv/cible.py`), **l'écran pour la définir aussi**
-  (étape 5 du parcours), et elle est écrite dans `profil.cible` avec la contrainte
-  « les poids totalisent 100 » vérifiée par Postgres. Reste : le schéma dynamique
-  (`PRESCORE_SCHEMA` est construit **à l'import**, donc encore figé pour tout le monde),
-  le prompt, et `vault.py`.
+- [x] **4. Cible de carrière par utilisateur, de bout en bout**
+  Le modèle de données (`core/cv/cible.py`), l'écran pour la définir (étape 5 du
+  parcours), `profil.cible` avec « les poids totalisent 100 » vérifié par Postgres —
+  et maintenant tout ce qui la lit. `profile.cible()` est la seule porte ; la cible
+  compose elle-même le paragraphe du prompt (`Cible.consigne`), le bloc de schéma
+  (`schema_trajectoire`), le barème (`compute_trajectory(…, cible)`) et la ligne de la
+  note Obsidian. Le prompt ne nomme plus personne : un gabarit à trois trous — la
+  personne, la trajectoire, le rôle visé — sans aucun chiffre de séniorité, celle-ci
+  se lit dans les sources. Sans cible, le défaut : les 105 candidatures déjà notées le
+  sont à l'identique. Six mutations, six chutes — `tests/test_cible_dans_l_appel.py`
+  intercepte l'appel modèle lui-même, pas le noyau.
 
 - [ ] **5. Gap-to-job** — ce que tu as / ce que tu peux mieux démontrer / ce que tu n'as pas,
   avec le plafond honnête : *« même avec un CV parfait, ton adéquation maximale reste ~72 % »*.
@@ -167,7 +172,7 @@ ils appellent le modèle, ce qu'aucune suite de tests ne fait.
 - [ ] **Course sur `corpus.txt`** : `ingest.build()` le réécrit pendant que `generate()` le lit. Le refus de la file est maintenant **par locataire**, donc il ne couvre plus le cas où la même personne lance les deux depuis deux onglets
 - [ ] **Le contrat n'est versionné nulle part** — après un changement de forme, rien dans les données ne dit à quelle version une entrée obéit
 - [ ] **`judge` jette ses motifs de refus** — le panneau « écartées » est vide par honnêteté
-- [ ] **Pas de `box-sizing: border-box` global** — voir le piège n° 19. Corrigé au cas par cas sur les deux écrans neufs ; la règle générale reste à poser, et à vérifier écran par écran
+- [x] **`box-sizing: border-box` global** — posé dans `atelier.css`, et les trois ronds dimensionnés en dur (`.chemin__rond`, `.pastille-etape`, `.vide__bol`) réécrits à leur taille rendue. Mesuré sur les huit écrans à 566 et 1280 px : aucun débordement horizontal, les contrôles font 44 px (ils en faisaient 47), `.tag` fait 30 (34). Trois colonnes ont rétréci de 72 px sur grand écran (`.profil`, `.debrief`, `.reglages`) : leur `max-width` est maintenant ce qui s'affiche
 - [ ] **Polices non auto-hébergées** — `cvgen/web/static/fonts/` existe et est vide ; l'application tire Newsreader, Hanken Grotesk et DM Mono de Google Fonts à chaque page
 - [ ] **Renommer le paquet `cvgen/` en `qandi/`**
 - [ ] **`_assert_satisfiable` s'exécute à l'import** — un schéma mal formé ne fait pas échouer un appel, il fait échouer l'import de tout le programme
@@ -196,11 +201,14 @@ ils appellent le modèle, ce qu'aucune suite de tests ne fait.
 16. **`str.replace` qui ne trouve rien ne dit rien.** Trois correctifs d'un même lot ne se sont jamais appliqués, la suite est restée verte, et on l'a su en lançant le serveur à la main. Un patch scripté termine par une assertion sur son propre résultat.
 17. **Un thread de fond hors de portée des tests pourrit en silence.** C'est ce qui a permis au point 16 : le worker n'avait aucun test. `tests/test_worker.py` l'exécute maintenant dans le thread du test, avec des sondes à la place du modèle.
 18. **Le modèle invente la STRUCTURE, pas seulement le contenu.** Une citation exacte rangée sous une clé inventée a créé trois employeurs pour une seule expérience. La vérification de citation ne regarde pas la structure : l'énumération du schéma s'en charge.
-19. **Aucune feuille ne pose `box-sizing: border-box`.** `max-width` + marge intérieure déborde, et la page défile horizontalement. Constaté sur `/bienvenue` : 606 px de contenu dans une fenêtre de 566.
+19. **Une règle globale de boîte ne se pose pas les yeux fermés.** `max-width` + marge intérieure débordait (606 px dans une fenêtre de 566 sur `/bienvenue`), mais poser `border-box` d'un coup change la taille de tout ce qui a une largeur ET une bordure. Méthode : rendre chaque écran en HTML statique, injecter la règle dans la page, mesurer chaque élément avant/après. Vingt groupes changeaient — la plupart vers ce que la feuille écrit (44 px, 30 px), trois vers le plus petit, réécrits.
 20. **Un refus hérité peut interdire ce qu'on vient d'autoriser.** `deposer` refusait d'entrer en file si le locataire y avait déjà quelque chose — règle venue de la pré-évaluation, où elle est juste (elle tourne dans un thread à côté). Un dépôt passe par la file : un seul worker la vide, les travaux se suivent quoi qu'il arrive. Le refus ne sérialisait rien et rendait le lot de dix impossible.
 21. **Ne demande pas à un modèle de recopier un uuid.** Le versement lui faisait citer `bd12d43e-a621-44c3-8493-00044b4393da` : trente-six caractères sans structure ni sens. Sur un parcours réel, deux ajouts sur deux ont été refusés pour « cite une réponse qui n'existe pas », alors que leurs citations étaient exactes. Le refus était juste — on ne vérifie pas contre une source qu'on n'identifie pas — mais la faute était dans la question posée. Un enum de « 1 », « 2 », « 3 » ne se recopie pas de travers.
 22. **Un compte rendu qui s'efface tout seul n'a pas été lu.** La page de profil se recharge après un rangement — le profil a changé. Le compte rendu partait avec, or c'est le message qu'il ne faut pas rater : « ces trois éléments n'ont PAS rejoint ton profil ». Il vit dans `sessionStorage` et ne part que sur une croix. Aucune minuterie : ce n'est pas une notification de succès, c'est une liste de choses à corriger.
-26. **Un bouton dont le compte vient du serveur naît périmé.** « Ranger 0 réponse » était désactivé au chargement et répondre à trois questions ne le réveillait pas : il fallait recharger, ce que personne ne devine.
-26. **Un panneau conditionné à son contenu devient une impasse quand on a fini.** Plus de question ouverte, plus de panneau — donc plus de bouton pour en demander d'autres ni pour ranger ce qui attend, au moment précis où la personne avait le mieux travaillé.
-26. **Un message d'erreur doit nommer ce que la personne a fourni.** `extract` construisait le sien à partir du nom temporaire que *nous* choisissons : « depot.pdf est illisible », sur un lot de dix, ne dit pas lequel corriger.
+23. **Un bouton dont le compte vient du serveur naît périmé.** « Ranger 0 réponse » était désactivé au chargement et répondre à trois questions ne le réveillait pas : il fallait recharger, ce que personne ne devine.
+24. **Un panneau conditionné à son contenu devient une impasse quand on a fini.** Plus de question ouverte, plus de panneau — donc plus de bouton pour en demander d'autres ni pour ranger ce qui attend, au moment précis où la personne avait le mieux travaillé.
+25. **Un message d'erreur doit nommer ce que la personne a fourni.** `extract` construisait le sien à partir du nom temporaire que *nous* choisissons : « depot.pdf est illisible », sur un lot de dix, ne dit pas lequel corriger.
 26. **Une déformation d'extraction peut être irréversible.** Le corpus de production est lettre-espacé *sans* les doubles espaces qui marquaient les mots : les recoller donne « fortpourl'intégrationd'API ». Ce qui n'est plus dans la donnée ne se devine pas.
+27. **Une constante « qui sera dynamique plus tard » est une biographie gravée.** Le prompt disait « pour Mathieu Haye », « environ 12 mois en entreprise », « Forward Deployed Engineer dans deux ans » ; le schéma et le barème de trajectoire étaient des constantes de module. `core/cv/cible.py` existait depuis des semaines et rien ne le lisait : un second compte était noté contre la trajectoire du premier, et aucun test ne tombait. Le test qui manquait n'est pas sur le noyau — il intercepte ce que `generate()` envoie au modèle.
+28. **Une commande qu'on ne lance jamais pourrit sans bruit.** `obsidian --history` lisait `entry.pdf`, un chemin local parti dans le bucket depuis des semaines ; elle plantait au premier appel. Un test d'import ne suffit pas : ce qui n'est plus faisable doit le dire, pas lever un `KeyError`.
+29. **Ce qui ne se remplit que par un script à la main est vide pour tout le monde sauf l'auteur.** Le corpus n'était écrit que par `python -m cvgen ingest`, depuis des fichiers posés sur le disque. Un compte neuf n'en avait donc aucun, et le modèle écrivait sans les mots de la personne — pour 66 % de l'entrée en moins. La donnée doit être rangée au moment où elle arrive, ici au dépôt.

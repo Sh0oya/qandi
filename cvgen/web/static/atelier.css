@@ -13,6 +13,12 @@
    Les ratios de contraste en commentaire sont mesures, pas estimes.
    ========================================================================== */
 
+/* Une seule boite : la largeur qu'on ecrit est celle qu'on voit, marge
+   interieure et bordure comprises. Sans cela, `max-width` + `padding` deborde
+   et la page defile de cote (piege n° 19), et un controle ecrit 44 px en
+   rend 47. Les tailles ci-dessous sont donc des tailles RENDUES. */
+*, *::before, *::after { box-sizing: border-box; }
+
 :root {
   /* --- le fond, l'encre, et rien entre les deux --- */
   --papier:      #f4f0e2;

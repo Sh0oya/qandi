@@ -124,7 +124,7 @@
 .colonne__bandeau h2 { flex: 1; font-family: var(--sans); font-size: 15.5px; font-weight: 500; }
 .colonne__compte { font-size: 14px; color: var(--encre-2); }
 
-.pastille-etape { width: 20px; height: 20px; border-radius: var(--r-bol); border: 2.5px solid var(--avocat); }
+.pastille-etape { width: 25px; height: 25px; border-radius: var(--r-bol); border: 2.5px solid var(--avocat); }
 /* Repérée n’a pas de fond : elle n’est pas encore une étape franchie. */
 .pastille-etape--papier { background: transparent; }
 .pastille-etape--pale  { background: var(--avocat-pale); }
@@ -237,7 +237,7 @@
 .panneau__corps { padding: 22px 28px 26px; }
 
 .panneau__corps .vide, .panneau .vide { background: var(--papier); }
-.vide__bol { width: 42px; height: 42px; border: 2.5px dashed var(--filet); border-radius: var(--r-bol); }
+.vide__bol { width: 47px; height: 47px; border: 2.5px dashed var(--filet); border-radius: var(--r-bol); }
 .vide__titre { margin: 6px 0 0; font-family: var(--serif); font-size: 19px; }
 .vide__mot { margin: 0; font-size: 14px; color: var(--encre-2); max-width: 210px; }
 
@@ -286,7 +286,7 @@
 .demande__exemple { margin: 10px 0 0; font-size: 12.5px; line-height: 1.55;
                     color: var(--encre-2); }
 .demande textarea {
-  box-sizing: border-box; width: 100%; margin-top: 14px; min-height: 88px;
+  width: 100%; margin-top: 14px; min-height: 88px;
   padding: 13px 15px; background: var(--carte); border: 1.5px solid var(--bord);
   border-radius: var(--r-carte); resize: vertical;
   font: 400 14.5px/1.6 var(--sans); color: var(--encre);

@@ -35,12 +35,10 @@
                       justify-content: space-between; padding: 0 36px; }
   .parcours__qui { display: flex; align-items: center; gap: 12px;
                    font-size: 13.5px; color: var(--encre-2); }
-  /* `border-box` EXPLICITE : aucune feuille du projet ne pose de reinitialisation
-     globale. Sans lui, `max-width` porte sur la BOITE DE CONTENU et les 24 px de
-     marge interieure s'ajoutent par-dessus — la colonne de grille se dimensionne
-     alors sur ce total, et la page defile horizontalement sous 620 px. Mesure :
-     606 px de contenu dans une fenetre de 566. */
-  .parcours__corps { box-sizing: border-box; width: 100%; max-width: 720px;
+  /* 720 RENDUS, marge interieure comprise (atelier.css pose `border-box`).
+     Sans cette regle, la colonne se dimensionnait sur 720 + 48 et la page
+     defilait horizontalement sous 620 px : 606 px dans une fenetre de 566. */
+  .parcours__corps { width: 100%; max-width: 720px;
                      margin: 0 auto; padding: 10px 24px 72px; min-width: 0; }
   .parcours__corps > * { min-width: 0; }
 
@@ -52,7 +50,7 @@
             list-style: none; padding: 0; }
   .chemin__pas { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; }
   .chemin__pas:last-child { flex: 0 0 auto; }
-  .chemin__rond { width: 26px; height: 26px; flex-shrink: 0; display: grid;
+  .chemin__rond { width: 30px; height: 30px; flex-shrink: 0; display: grid;
                   place-items: center; border-radius: var(--r-bol);
                   background: var(--creux); border: 2px solid var(--filet);
                   font: 500 12px var(--mono); color: var(--encre-2); }

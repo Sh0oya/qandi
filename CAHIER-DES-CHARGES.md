@@ -63,11 +63,20 @@ Une note sans document est une **pré-évaluation**, une note avec document est 
 
 ### Le profil
 
-Un JSON filtré par liste blanche : une clé inconnue **n'est pas envoyée au
-modèle**, même si elle apparaît plus tard dans le fichier.
+Une ligne par compte dans la table `profil` : le JSON, le corpus des anciens
+CV, les garde-fous et la cible de carrière. Le code n'y lit que sous le
+locataire courant (`espace.sous`), et Postgres refuse le reste (RLS).
 
-Aujourd'hui, il contient notamment 12 chiffres vérifiés, 5 formulations fortes,
-7 lacunes assumées, 6 exclusions dures et 45 garde-fous.
+Le JSON est filtré par liste blanche : une clé inconnue **n'est pas envoyée au
+modèle**, même si elle apparaît plus tard en base.
+
+Il ne s'écrit que par deux portes : le **versement** d'une lecture de CV
+(« Ranger dans le profil ») et les réponses aux questions du modèle. Aucune des
+deux ne crée d'expérience — une clé inconnue va dans `atouts` — et chaque
+ajout cite le document ou la réponse qui le fonde, vérifié en Python.
+
+Le corpus se nourrit de chaque CV déposé, sans doublon, borné à 120 000
+signes. C'est ce que le modèle lit pour écrire dans les mots de la personne.
 
 ---
 
@@ -95,10 +104,16 @@ dans l'offre :
 | Filtre explicite sur école d'ingénieur | **60** |
 | Compétence centrale absente du profil | **65** |
 
-### Note de trajectoire — « ce poste rapproche-t-il du but à deux ans ? »
+### Note de trajectoire — « ce poste rapproche-t-il du but ? »
 
 Elle ne juge pas ce que la personne sait déjà : elle juge **ce que le poste lui
-ferait acquérir**.
+ferait acquérir** — au regard de **sa** cible de carrière (`core/cv/cible.py`) :
+un rôle visé, un horizon, des critères dont les poids totalisent 100, et un
+plafond quand un critère éliminatoire manque.
+
+La cible traverse tout : le schéma que le modèle remplit (un champ par
+critère), le paragraphe de trajectoire du prompt, le barème, et la note
+Obsidian. Sans cible choisie, le défaut — celui qui existait en dur :
 
 | Critère | Points |
 |---|---|
@@ -159,11 +174,16 @@ les impasses, la lettre, et le lien vers le PDF.
 
 ### Réglages
 
-Relances, extension, sources, **et le dépôt de CV**.
+Relances, sources, la clé de l'extension, **et le dépôt de CV** — jusqu'à dix
+d'un coup.
 
-### Profil — *ce qu'un CV déposé contient*
+### Profil — *ce que les CV déposés contiennent, et ce que le modèle demande*
 
-Sous Réglages, pas un cinquième onglet.
+Par le lien du compte dans l'en-tête, pas un cinquième onglet. La proposition
+fusionnée des dépôts et le bouton pour la ranger ; les questions du modèle —
+celles du dépôt comme celles nées d'une génération — avec un endroit pour y
+répondre. Le compte rendu d'un rangement reste affiché jusqu'à ce qu'on le
+ferme : c'est une liste de choses à corriger, pas une notification.
 
 ---
 
@@ -174,6 +194,12 @@ pas sur l'en-tête déclaré.
 
 Le document est lu, puis un modèle en extrait identité, expériences, projets,
 formation, langues, certifications, technologies et chiffres.
+
+Jusqu'à dix documents par lot. Chaque lecture est vérifiée seule, puis les
+lectures sont **fusionnées** (`core/cv/fusion.py`) : une même expérience,
+reconnue par l'employeur ou par l'intitulé, garde toutes ses sources ; une
+question déjà posée par un autre CV n'est pas reposée. Les questions viennent
+après les dix lectures, pas après chacune.
 
 **Chaque élément porte une citation** : un fragment exact du document. Le contrat
 l'exige, et `verifier()` va la **chercher dans le fichier** — comparaison sur les
@@ -189,7 +215,9 @@ Le dépôt produit aussi :
   deuxième personne ;
 - **`illisible`** — ce que le modèle n'a pas su lire.
 
-**Il n'écrit jamais le profil.** La proposition est rangée à part.
+**Il n'écrit jamais le profil.** La proposition est rangée à part ; c'est le
+versement, sur l'écran Profil, qui la fait entrer — et il ne retient que ce
+qu'il peut citer.
 
 ---
 
@@ -234,7 +262,7 @@ Le dépôt produit aussi :
 
 | Chantier | État |
 |---|---|
-| **IA conversationnelle d'accueil** | Les questions existent (`a_confirmer` au dépôt, `missing_info` à chaque génération) ; il leur manque **un endroit où répondre** et un chemin vers le profil |
+| **IA conversationnelle d'accueil** | **Construit.** Cinq volets au premier accueil — identité, dépôt, lecture, questions, cible — puis la visite des espaces. Jusqu'à quatre tours de questions du modèle, posées après toutes les lectures ; les réponses rejoignent le profil par un versement cité. Les questions nées d'une génération arrivent au même endroit |
 | **Connecteur LinkedIn** | Une seule voie légale : l'API *Member Data Portability (3rd Party)*, scope `r_dma_portability_3rd_party`, réservée aux membres de l'EEE. **Bloqué sur l'enregistrement d'une application chez LinkedIn** |
 | **Portail entreprises** | Non commencé. Attention : il transforme la pré-évaluation en produit *N offres × M profils*, soit ~39 $/utilisateur/mois — à plafonner par conception |
 
@@ -244,19 +272,17 @@ Le dépôt produit aussi :
 
 Ce ne sont pas des finitions.
 
-1. **Aucune notion d'utilisateur.** Une clé unique et globale ; rien dans le code
-   d'authentification n'est réutilisable en multi-locataire. Ce n'est pas un
-   durcissement, c'est un remplacement.
-2. **`GET /fichier` ne vérifie pas la propriété.** Le confinement au dossier de
-   sortie est solide et testé, mais rien ne relie la clé demandée à la
-   candidature de l'appelant. C'est la fuite inter-locataires la plus directe le
-   jour où le produit s'ouvre.
-3. **Course à l'écriture sur le magasin JSON.** Cycle lire-modifier-écrire sans
-   verrou ni écriture atomique, sur des routes exécutées en parallèle. Ce n'est
-   pas un risque futur : c'est une perte de données active, dont le mode de
-   défaillance est le silence — un fichier corrompu se lit comme « aucune
-   candidature ».
+1. **Les sessions vivent en mémoire du serveur.** Un redémarrage déconnecte
+   tout le monde ; deux instances ne se connaissent pas.
+2. **Le quota n'est pas appliqué.** `generations_du_mois` est compté ; rien ne
+   refuse la génération de trop.
+3. **La suppression de compte laisse `donnees/<uid>/` derrière elle.**
 4. **Cookie sans `secure`** — bénin en local, grave dès l'exposition.
+
+Levé depuis : la clé unique et globale (Supabase Auth, RLS, trois couches
+d'isolement testées par mutation), `GET /fichier` sans propriété (le document
+est lu dans le bucket sous le locataire), la course sur le magasin JSON (les
+candidatures sont en base).
 
 ---
 

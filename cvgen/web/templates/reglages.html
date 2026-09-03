@@ -3,9 +3,10 @@
 
 {% block contenu %}
 {#
-  Cet écran est en LECTURE. Il dit ce que l'application a trouvé au démarrage et
-  ce qu'elle refuse de faire ; il ne modifie rien. Tout ce qui se règle se règle
-  dans le fichier .env, à la racine du dépôt.
+  Cet écran dit ce que l'application a trouvé au démarrage et ce qu'elle refuse
+  de faire. Il n'écrit que deux choses : la clé de l'extension, et les CV
+  déposés — qui vont dans la file, jamais directement dans le profil. Tout le
+  reste se règle dans le fichier .env, à la racine du dépôt.
 
   Les règles ci-dessous sont propres à cette page et n'existent nulle part
   ailleurs : elles rejoindront mise-en-page.css le jour où un deuxième écran en
@@ -79,7 +80,7 @@
   <div class="reglages__entete">
     <h1>Réglages</h1>
     <p class="reglages__mot">Ce que l’application a trouvé au démarrage, et ce qu’elle ne fera pas.
-       Cet écran lit&nbsp;; il ne modifie rien.</p>
+       Ici on dépose ses CV et on relie l’extension&nbsp;; le reste se lit.</p>
   </div>
 
   <!-- 1. Relances ---------------------------------------------------------- -->

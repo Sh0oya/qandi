@@ -157,7 +157,8 @@
      du bord droit sur un ecran etroit, et sa moitie devenait illisible. */
   function placer(el, cible) {
     var marge = 14;
-    var large = Math.min(340, window.innerWidth - 2 * marge);
+    // 380 RENDUS, marge interieure comprise : la feuille pose `border-box`.
+    var large = Math.min(380, window.innerWidth - 2 * marge);
     el.style.width = large + "px";
 
     if (!cible) {
