@@ -20,9 +20,7 @@ plus serre, puis coupe dans un ordre defini.
 from __future__ import annotations
 
 import copy
-import re
 from dataclasses import dataclass
-from pathlib import Path
 
 from fpdf import FPDF
 from fpdf.enums import XPos, YPos

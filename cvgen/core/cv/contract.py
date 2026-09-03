@@ -9,6 +9,8 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from cvgen.core.cv.cible import DEFAUT, Cible
+
 MAX_EXPERIENCES = 5
 MAX_BULLETS = 4
 MAX_PROJECTS = 3
@@ -58,25 +60,12 @@ CV_SCHEMA: dict[str, Any] = _obj(
              "contraintes_pratiques", "plafond_4_ans", "plafond_grande_ecole",
              "plafond_competence_centrale_absente"],
         ),
-        # Second score, independant du premier : ce poste rapproche-t-il d'un poste de
-        # Forward Deployed Engineer a deux ans. Un poste peut mal matcher aujourd'hui et
-        # etre un excellent tremplin, ou bien matcher et ne mener nulle part.
-        "trajectory": _obj(
-            {
-                "contact_client_externe": {"type": "integer", "minimum": 0, "maximum": 25},
-                "profondeur_technique": {"type": "integer", "minimum": 0, "maximum": 25},
-                "exposition_ia_appliquee": {"type": "integer", "minimum": 0, "maximum": 20},
-                "echelle_et_complexite": {"type": "integer", "minimum": 0, "maximum": 15},
-                "signal_marche": {"type": "integer", "minimum": 0, "maximum": 15},
-                "role_interne": {"type": "boolean"},
-                "rationale": _STR,
-                "apports": _arr(_STR, 5),
-                "impasses": _arr(_STR, 4),
-            },
-            ["contact_client_externe", "profondeur_technique", "exposition_ia_appliquee",
-             "echelle_et_complexite", "signal_marche", "role_interne", "rationale",
-             "apports", "impasses"],
-        ),
+        # Second score, independant du premier : ce poste rapproche-t-il de la
+        # CIBLE DE LA PERSONNE a l'horizon qu'elle a choisi. Un poste peut mal
+        # matcher aujourd'hui et etre un excellent tremplin, ou bien matcher et
+        # ne mener nulle part. Le bloc est celui de la cible par defaut ; il est
+        # remplace a chaque appel par `schema_cv(cible)`.
+        "trajectory": None,          # pose juste apres, voir schema_trajectoire
         "score_rationale": _STR,
         "matched_keywords": _arr(_STR, 25),
         "missing_requirements": _arr(_STR, 12),
@@ -153,20 +142,61 @@ CV_SCHEMA: dict[str, Any] = _obj(
     ],
 )
 
-# Poids du bareme et plafonds durs. La somme des poids fait 100.
-# Schema de pre-evaluation : les deux barèmes, sans le CV. Sert a arbitrer quelles offres
-# meritent une generation complete, qui coute cinq a six minutes chacune.
-PRESCORE_SCHEMA: dict = _obj(
-    {
-        "company": _STR,
-        "job_title": _STR,
-        "score_breakdown": CV_SCHEMA["properties"]["score_breakdown"],
-        "trajectory": CV_SCHEMA["properties"]["trajectory"],
-        "verdict": _STR,
-        "exclusion_warning": _STR,
-    },
-    ["company", "job_title", "score_breakdown", "trajectory", "verdict"],
-)
+def schema_trajectoire(cible: Cible) -> dict:
+    """Le bloc `trajectory` du schema, pour CETTE cible.
+
+    Les bornes de chaque critere sont ses poids : le modele ne peut pas noter
+    30 sur un critere qui en vaut 25, et `compute_trajectory` n'a donc rien a
+    ecreter en temps normal — l'ecretage qui y reste est un filet, pas la regle.
+    """
+    props: dict = {}
+    for cle, poids, _ in cible.bareme():
+        props[cle] = {"type": "integer", "minimum": 0, "maximum": poids}
+    if cible.condition_plafond:
+        props[cible.condition_plafond] = {"type": "boolean"}
+    props["rationale"] = _STR
+    props["apports"] = _arr(_STR, 5)
+    props["impasses"] = _arr(_STR, 4)
+    return _obj(props, cible.cles_requises())
+
+
+CV_SCHEMA["properties"]["trajectory"] = schema_trajectoire(DEFAUT)
+
+
+def schema_cv(cible: Cible) -> dict:
+    """Le contrat de generation, avec le bloc de trajectoire de cette cible.
+
+    UNE COPIE, PAS UNE MUTATION. `CV_SCHEMA` est partage par tout le processus ;
+    y ecrire le bloc d'un locataire le poserait pour le suivant, jusqu'au
+    prochain appel. C'est exactement le genre de fuite que « construit a
+    l'import, donc fige pour tout le monde » finit par produire dans l'autre
+    sens : construit par le dernier, donc impose a tous.
+    """
+    schema = dict(CV_SCHEMA)
+    schema["properties"] = dict(CV_SCHEMA["properties"])
+    schema["properties"]["trajectory"] = schema_trajectoire(cible)
+    return schema
+
+
+def schema_prescore(cible: Cible) -> dict:
+    """Les deux baremes, sans le CV. Sert a arbitrer quelles offres meritent une
+    generation complete, qui coute cinq a six minutes chacune."""
+    return _obj(
+        {
+            "company": _STR,
+            "job_title": _STR,
+            "score_breakdown": CV_SCHEMA["properties"]["score_breakdown"],
+            "trajectory": schema_trajectoire(cible),
+            "verdict": _STR,
+            "exclusion_warning": _STR,
+        },
+        ["company", "job_title", "score_breakdown", "trajectory", "verdict"],
+    )
+
+
+# La forme par defaut, pour ce qui n'a pas de locataire sous la main : les
+# tests, et l'inspection du contrat.
+PRESCORE_SCHEMA: dict = schema_prescore(DEFAUT)
 
 
 def _assert_satisfiable(schema: dict, path: str = "racine") -> None:
@@ -210,33 +240,32 @@ CAPS = [
 ]
 
 
-# Bareme de trajectoire vers un poste de Forward Deployed Engineer a deux ans.
-# Les poids visent ce qui manque au dossier aujourd'hui, pas ce qui y est deja.
-TRAJECTORY = [
-    ("contact_client_externe", 25, "cycle client externe complet, cadrage a adoption"),
-    ("profondeur_technique", 25, "code de production ecrit et debugge, pas seulement configure"),
-    ("exposition_ia_appliquee", 20, "LLM et agents en production, evaluation incluse"),
-    ("echelle_et_complexite", 15, "comptes grands ou environnements complexes"),
-    ("signal_marche", 15, "ce que le poste vaudra sur un CV dans deux ans"),
-]
-# Critere zero de Mathieu : un role sans client externe est cape, quel que soit le reste.
-INTERNAL_CAP = 45
+# Le bareme et le plafond de trajectoire PAR DEFAUT — ceux de `cible.DEFAUT`,
+# derives et non recopies, pour qu'ils ne puissent pas diverger. Le calcul reel
+# prend la cible de la personne : voir `compute_trajectory`.
+TRAJECTORY = DEFAUT.bareme()
+INTERNAL_CAP = DEFAUT.plafond
 
 
-def compute_trajectory(trajectory: dict) -> tuple[int, list[str]]:
-    """Somme le bareme de trajectoire et applique le plafond des roles internes."""
+def compute_trajectory(trajectory: dict, cible: Cible | None = None) -> tuple[int, list[str]]:
+    """Somme le bareme de trajectoire de CETTE cible, et applique son plafond.
+
+    Sans cible, le defaut — ce qui reproduit exactement les notes des 105
+    candidatures calculees avant que la cible ne soit une donnee. C'est ce qui
+    rend le changement verifiable.
+    """
+    cible = cible or DEFAUT
     total = 0
     detail = []
-    for key, weight, label in TRAJECTORY:
+    for key, weight, label in cible.bareme():
         value = trajectory.get(key)
         value = 0 if not isinstance(value, int) else max(0, min(weight, value))
         total += value
         detail.append(f"{label} : {value}/{weight}")
-    if trajectory.get("role_interne") and total > INTERNAL_CAP:
-        detail.append(
-            f"plafonne a {INTERNAL_CAP} (role sans client externe, critere numero un)"
-        )
-        total = INTERNAL_CAP
+    if (cible.condition_plafond and trajectory.get(cible.condition_plafond)
+            and total > cible.plafond):
+        detail.append(f"plafonne a {cible.plafond} ({cible.libelle_plafond})")
+        total = cible.plafond
     return max(0, min(100, total)), detail
 
 
@@ -264,7 +293,6 @@ def compute_score(breakdown: dict) -> tuple[int, list[str]]:
 
 
 from cvgen.core import rules as _rules
-from cvgen.core.rules import semantic_fragments  # noqa: F401  (re-export)
 
 
 class ContentError(ValueError):
@@ -507,8 +535,13 @@ def _key(text: str) -> str:
 
 
 def validate(payload: Any, profile: dict | None = None,
-             rules: list | None = None) -> dict:
-    """Verifie la forme, puis les regles dures de contenu. Leve ContentError sinon."""
+             rules: list | None = None, cible: Cible | None = None) -> dict:
+    """Verifie la forme, puis les regles dures de contenu. Leve ContentError sinon.
+
+    `cible` dit contre quel bareme la trajectoire se verifie et se somme. Sans
+    elle, le defaut : le comportement d'avant, a l'identique.
+    """
+    cible = cible or DEFAUT
     if not isinstance(payload, dict):
         raise ContentError(f"reponse de type {type(payload).__name__}, objet attendu")
 
@@ -550,11 +583,12 @@ def validate(payload: Any, profile: dict | None = None,
     trajectory = payload.get("trajectory")
     if not isinstance(trajectory, dict):
         raise ContentError("trajectory absent : le bareme de trajectoire doit etre note")
-    for key, weight, _ in TRAJECTORY:
+    for key, weight, _ in cible.bareme():
         value = trajectory.get(key)
         if not isinstance(value, int) or not 0 <= value <= weight:
             raise ContentError(f"trajectory.{key} invalide : {value!r}, attendu 0 a {weight}")
-    payload["trajectory_score"], payload["trajectory_detail"] = compute_trajectory(trajectory)
+    payload["trajectory_score"], payload["trajectory_detail"] = compute_trajectory(
+        trajectory, cible)
 
     # Garde-fous propres au tenant : des donnees, plus des constantes de module.
     # Les 45 regles qui vivaient ici encodaient la biographie d'une personne, ce qui

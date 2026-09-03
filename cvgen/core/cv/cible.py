@@ -16,7 +16,7 @@ module ne fait que la decrire et la valider.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 
 @dataclass(frozen=True)
@@ -69,6 +69,82 @@ class Cible:
         props["apports"] = {"type": "array", "items": {"type": "string"}}
         props["impasses"] = {"type": "array", "items": {"type": "string"}}
         return props
+
+    # ------------------------------------------------------------ aller-retour
+
+    def en_dict(self) -> dict:
+        """La forme stockee dans `profil.cible`, et rendue a l'interface."""
+        return {
+            "role": self.role, "horizon": self.horizon,
+            "criteres": [{"cle": c.cle, "poids": c.poids, "quoi": c.quoi,
+                          "consigne": c.consigne} for c in self.criteres],
+            "condition_plafond": self.condition_plafond,
+            "libelle_plafond": self.libelle_plafond,
+            "plafond": self.plafond,
+        }
+
+    @classmethod
+    def depuis(cls, donnees: dict | None) -> "Cible":
+        """Reconstruit une cible depuis `profil.cible`. Sans donnees : le defaut.
+
+        Une cible mal formee leve, comme a la construction : c'est la base qui
+        garantit la somme des poids, mais une ligne ecrite avant la contrainte,
+        ou par un script, ne doit pas produire des notes incomparables en
+        silence. Mieux vaut un ecran qui dit « ta cible est invalide » qu'un
+        classement faux.
+        """
+        if not donnees or not donnees.get("criteres"):
+            return DEFAUT
+        criteres = tuple(
+            Critere(str(c["cle"]), int(c["poids"]), str(c.get("quoi") or c["cle"]),
+                    str(c.get("consigne") or ""))
+            for c in donnees["criteres"]
+        )
+        return cls(
+            role=str(donnees.get("role") or DEFAUT.role),
+            horizon=str(donnees.get("horizon") or DEFAUT.horizon),
+            criteres=criteres,
+            condition_plafond=str(donnees.get("condition_plafond") or ""),
+            libelle_plafond=str(donnees.get("libelle_plafond") or ""),
+            plafond=int(donnees.get("plafond") or 100),
+        )
+
+    def consigne(self) -> str:
+        """Le paragraphe de trajectoire du prompt, redige depuis les criteres.
+
+        C'est ce texte qui remplace « Forward Deployed Engineer dans DEUX ANS »
+        et les cinq criteres ecrits en dur. Il est compose ici, dans le noyau,
+        pour qu'il n'existe qu'un seul endroit ou une cible devient une phrase —
+        la generation et la pre-evaluation en recevaient deux versions qui
+        avaient deja diverge.
+        """
+        lignes = [
+            f"Ce poste rapproche-t-il la personne d'un poste de {self.role} dans "
+            f"{self.horizon} ? Un poste peut mal correspondre aujourd'hui et etre un "
+            "excellent tremplin. L'inverse est vrai aussi, et c'est le piege : un "
+            "poste ou elle excelle tout de suite mais qui ne construit rien de neuf.",
+            "",
+            "Ne juge pas ce qu'elle sait deja faire. Juge ce que ce poste lui ferait "
+            "ACQUERIR, au regard de ce qui lui manque pour cette cible.",
+            "",
+            "Remplis `trajectory`, sans calculer de total :",
+        ]
+        for c in self.criteres:
+            lignes.append(f"- `{c.cle}` sur {c.poids} : {c.dire()}.")
+        if self.condition_plafond:
+            lignes.append(
+                f"- `{self.condition_plafond}` : true UNIQUEMENT si "
+                f"{self.libelle_plafond or 'la condition est litteralement remplie'}."
+            )
+        lignes += [
+            "- `rationale` : deux phrases, ce que ce poste construit et ce qu'il coute.",
+            "- `apports` : 2 a 4 elements precis que ce poste lui ferait acquerir et qui "
+            "lui manquent aujourd'hui. Concret, pas de generalite sur la montee en "
+            "competences.",
+            "- `impasses` : 1 a 3 elements que ce poste ne lui apportera PAS et qu'elle "
+            "devra chercher ailleurs.",
+        ]
+        return "\n".join(lignes)
 
     def cles_requises(self) -> list[str]:
         """Tout est requis, y compris `apports` et `impasses`.

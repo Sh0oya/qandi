@@ -16,7 +16,7 @@ from cvgen.app import profile as sources
 from cvgen.settings import Config
 from cvgen.app import espace
 from cvgen.core.prompt import build_system_prompt, build_user_prompt
-from cvgen.core.cv.contract import CV_SCHEMA, ContentError, validate
+from cvgen.core.cv.contract import ContentError, schema_cv, validate
 from cvgen.core.text import clean_scrape, slugify
 
 Logger = Callable[[str], None]
@@ -110,13 +110,14 @@ def _ask(
     system: str,
     sources_block: str,
     user: str,
+    schema: dict,
     log: Logger,
     on_usage: Callable[[dict], None] | None = None,
 ) -> dict:
     engine = config.engine
     try:
         return llm.call(
-            engine, system, sources_block, user, CV_SCHEMA, config.model,
+            engine, system, sources_block, user, schema, config.model,
             config.api_key, config.oauth_token, on_usage,
         )
     except llm.LLMError as exc:
@@ -124,7 +125,7 @@ def _ask(
         if engine == "cli" and config.api_key:
             log(f"backend cli en echec ({str(exc).splitlines()[0]}), bascule sur l'API")
             return llm.call(
-                "api", system, sources_block, user, CV_SCHEMA, config.model,
+                "api", system, sources_block, user, schema, config.model,
                 config.api_key, on_usage=on_usage,
             )
         raise
@@ -143,11 +144,20 @@ def generate(offer_text: str, offer_url: str, config: Config, log: Logger = prin
     if not header["name"]:
         raise PipelineError("le profil ne contient pas de nom, verifie profile/profile.json")
 
+    # LA CIBLE DE LA PERSONNE, PAS CELLE DU CODE. Le prompt disait « pour Mathieu
+    # Haye », « vers un poste de Forward Deployed Engineer dans deux ans », et le
+    # schema de trajectoire etait une constante : un deuxieme compte etait note
+    # contre la trajectoire du premier, et son ecran « Ou tu veux aller » n'avait
+    # aucun effet. Trois choses en decoulent, dans cet ordre : le schema, la
+    # consigne, la validation — toutes trois pour cette cible-la.
+    cible = sources.cible()
+    schema = schema_cv(cible)
+
     # Trois blocs distincts, parce qu'ils n'ont pas la meme duree de vie en cache :
-    # le systeme est partageable entre tous les appels, les sources sont propres a une
+    # le systeme est stable pour un meme locataire, les sources sont propres a une
     # personne, l'offre est volatile. Les recoller ici reviendrait a tout invalider a
     # chaque offre, ce que faisait l'ancienne version.
-    system_prompt = build_system_prompt(CV_SCHEMA)
+    system_prompt = build_system_prompt(schema, cible, header["name"])
     sources_block = sources.profile_block()
     user_prompt = build_user_prompt(offer_text, offer_url)
 
@@ -177,11 +187,12 @@ def generate(offer_text: str, offer_url: str, config: Config, log: Logger = prin
             )
         log(f"appel du modele ({config.engine}, tentative {attempt}/{MAX_ATTEMPTS}), "
             "compte 5 a 6 minutes")
-        payload = _ask(config, system_prompt, sources_block, prompt, log, spend.append)
+        payload = _ask(config, system_prompt, sources_block, prompt, schema, log,
+                       spend.append)
         try:
-            # Les regles viennent d'ICI, pas du noyau : c'est la couche qui
-            # connait l'utilisateur qui sait lesquelles s'appliquent.
-            result = validate(payload, profile, sources.load_rules())
+            # Les regles et la cible viennent d'ICI, pas du noyau : c'est la
+            # couche qui connait l'utilisateur qui sait lesquelles s'appliquent.
+            result = validate(payload, profile, sources.load_rules(), cible)
             break
         except ContentError as exc:
             last_error = str(exc)
@@ -189,6 +200,9 @@ def generate(offer_text: str, offer_url: str, config: Config, log: Logger = prin
             log(f"validation refusee : {last_error}")
     if result is None:
         raise PipelineError(f"le modele n'a pas produit de contenu valide : {last_error}")
+
+    result["cible_role"] = cible.role
+    result["cible_horizon"] = cible.horizon
 
     language = result.get("language", "fr")
     day = datetime.now().strftime("%Y-%m-%d")

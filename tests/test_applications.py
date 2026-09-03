@@ -10,7 +10,6 @@ nom qui ne correspond pas ne se voit pas a l'ecriture — Postgres refuse la
 colonne au milieu d'une passe, sur une offre au hasard.
 """
 import sys
-import tempfile
 import unittest
 from pathlib import Path
 

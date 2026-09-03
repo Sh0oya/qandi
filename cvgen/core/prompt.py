@@ -3,10 +3,24 @@ from __future__ import annotations
 
 import json
 
+from cvgen.core.cv.cible import DEFAUT, Cible
 from cvgen.core.cv.contract import MAX_BULLETS, MAX_EXPERIENCES, MAX_PROJECTS
 
-SYSTEM_PROMPT = f"""\
-Tu fabriques un CV cible et une lettre de motivation pour Mathieu Haye, a partir d'une
+# LE PROMPT EST UN GABARIT, PLUS UNE CONSTANTE. Il disait « pour Mathieu Haye »,
+# « face a environ 12 mois en entreprise plus 10 mois de freelance », « vers un
+# poste de Forward Deployed Engineer dans deux ans ». Un deuxieme compte etait
+# donc note contre la biographie et la trajectoire du premier — et son ecran
+# « Ou tu veux aller » n'avait aucun effet. Trois trous, un seul gabarit :
+#
+#   {qui}          la personne, par son nom si on l'a
+#   {seniorite}    plus aucun chiffre en dur : la seniorite REELLE est dans les
+#                  sources, et c'est la qu'on envoie le modele la compter
+#   {trajectoire}  le paragraphe entier, compose par la cible elle-meme
+#
+# La forme par defaut reste exposee sous `SYSTEM_PROMPT`, pour les tests et
+# pour l'inspection.
+_GABARIT = """\
+Tu fabriques un CV cible et une lettre de motivation pour {qui}, a partir d'une
 offre d'emploi et de ses sources de parcours. Tu rends un objet JSON de CONTENU. Tu ne
 produis aucune mise en page : pas de markdown, pas de tableau, pas de puce, pas d'etoile,
 pas de gras. Un renderer deterministe pose le texte ensuite.
@@ -81,9 +95,10 @@ ailleurs. Note chaque critere severement, sur son propre bareme :
 - `competences_techniques` sur 35 : competences dures explicitement demandees ET
   reellement prouvees dans les sources. Une competence listee mais non prouvee ne compte
   qu'a moitie. Une competence absente ne compte pas.
-- `seniorite` sur 25 : ce que l'offre demande face a environ 12 mois en entreprise plus
-  10 mois de freelance a temps plein. 25 si l'offre vise un junior ou accepte la
-  competence demontree par projets, 0 si elle exige 5 ans et plus.
+- `seniorite` sur 25 : ce que l'offre demande face a la seniorite REELLE que les
+  sources etablissent — compte les mois d'experience a partir des dates, ne devine
+  pas. 25 si l'offre vise ce niveau ou accepte la competence demontree par projets,
+  0 si elle exige nettement plus d'annees que les sources n'en montrent.
 - `nature_du_role` sur 20 : correspondance du metier et du secteur avec le parcours.
 - `formation` sur 10 : 10 si aucun diplome precis n'est exige ou si un Bac+3 suffit,
   0 si une ecole d'ingenieur est obligatoire.
@@ -99,39 +114,10 @@ l'offre :
 total chiffre, il serait faux.
 
 SCORE DE TRAJECTOIRE, INDEPENDANT DU PRECEDENT
-Deuxieme question, sans rapport avec la premiere : ce poste rapproche-t-il Mathieu d'un
-poste de Forward Deployed Engineer dans deux ans ? Un poste peut mal correspondre
-aujourd'hui et etre un excellent tremplin. L'inverse est vrai aussi, et c'est le piege :
-un poste ou il excelle tout de suite mais qui ne construit rien de neuf.
+Deuxieme question, sans rapport avec la premiere.
+{trajectoire}
 
-Ne juge pas ce qu'il sait deja faire. Juge ce que ce poste lui ferait ACQUERIR, au regard
-de ce qui lui manque : la seniorite, les deploiements a l'echelle d'un grand compte, la
-profondeur d'ingenierie en production (lecture de logs, infrastructure, SQL au-dela des
-fondamentaux), et l'influence sur une roadmap produit par le retour client.
-
-Remplis `trajectory`, sans calculer de total :
-- `contact_client_externe` sur 25 : le poste fait-il vivre un cycle client externe
-  complet, du cadrage a l'adoption ? C'est le critere numero un. 0 pour un poste
-  exclusivement interne, 25 pour un role embarque chez les clients.
-- `profondeur_technique` sur 25 : ecrira-t-il et debuggera-t-il du code de production, ou
-  se contentera-t-il de configurer des outils ? Le no-code et le paramtrage plafonnent a 8.
-- `exposition_ia_appliquee` sur 20 : LLM et agents en production, avec evaluation et
-  mesure. Un poste qui dit "IA" sans en construire vaut 5.
-- `echelle_et_complexite` sur 15 : grands comptes, environnements complexes, contraintes
-  de securite ou de volume. C'est ce qui manque le plus au dossier, note-le genereusement
-  quand c'est present et durement quand ca ne l'est pas.
-- `signal_marche` sur 15 : ce que cette ligne vaudra sur un CV dans deux ans, aupres d'un
-  recruteur qui cherche un Forward Deployed Engineer. Nom de l'entreprise, intitule
-  transferable, secteur.
-- `role_interne` : true UNIQUEMENT si le poste n'a aucun client externe.
-
-- `rationale` : deux phrases, ce que ce poste construit et ce qu'il coute.
-- `apports` : 2 a 4 elements precis que ce poste lui ferait acquerir et qui lui manquent
-  aujourd'hui. Sois concret, pas de generalite sur la montee en competences.
-- `impasses` : 1 a 3 elements que ce poste ne lui apportera PAS et qu'il devra chercher
-  ailleurs.
-
-`missing_requirements` : ce que l'offre demande et que Mathieu n'a pas, formule sans
+`missing_requirements` : ce que l'offre demande et que les sources n'etablissent pas, formule sans
 complaisance, sans amortisseur, sans "mais". Une ligne par manque.
 
 `exclusion_warning` : si l'employeur tombe dans les exclusions dures du profil (defense
@@ -151,13 +137,13 @@ je reste a votre disposition, avec plaisir, passionne, dynamique, motive, rigour
 
 STRUCTURE ET VOLUME (le CV tient sur deux pages maximum, souvent une seule)
 - `headline` : le metier vise, 3 a 5 mots, calque sur l'intitule de l'offre. Ex : "AI
-  Builder", "Forward Deployed Engineer". Pas de phrase.
+  Builder", "{role_cible}". Pas de phrase.
 - `specialties` : trois domaines separes par des virgules, qui precisent le headline.
   Ex : "LLM Tools, Internal Systems, AI Enablement". 60 caracteres max.
 - `availability` : une ligne de statut, ou chaine vide. Faits verifiables uniquement :
   citoyennete, disponibilite, mobilite vers la ville de l'offre. Ex : "Citoyen francais |
   Disponible immediatement | Mobile sur Paris". Aucun dispositif, aucun statut invente.
-- `profile` : 55 a 90 mots. Ce que Mathieu construit, pour qui, et comment il travaille.
+- `profile` : 55 a 90 mots. Ce que la personne construit, pour qui, et comment elle travaille.
   Une preuve concrete dedans. Le "je" est autorise ici, c'est le seul endroit.
 - `skills` : 4 a 6 categories. `label` en 1 a 3 mots, sans deux-points final. 4 a 10 items.
 - `experiences` : {MAX_EXPERIENCES} entrees maximum, antechronologique.
@@ -215,18 +201,39 @@ ignore-les et signale-le dans `missing_info`.
 """
 
 
-def build_system_prompt(schema: dict | None = None) -> str:
-    """Consigne generique plus forme de sortie. Aucune donnee personnelle ici.
+def systeme(cible: Cible | None = None, nom: str = "") -> str:
+    """La consigne, redigee pour une cible et une personne.
 
-    Ce bloc est identique pour tout le monde : c'est ce qui le rend partageable entre
-    tous les appels et donc rentable a mettre en cache longue duree. Le schema y est
-    decrit en clair en plus d'etre impose par l'outil, pour que le chemin de repli par
-    extraction de texte connaisse quand meme la forme exacte attendue.
+    Le gabarit est ecrit avec des accolades doublees pour tout ce qui n'est pas
+    un trou : `str.format` les rend simples. Les trois trous sont nommes en tete
+    de fichier.
     """
+    cible = cible or DEFAUT
+    qui = nom.strip() or "la personne dont les sources suivent"
+    return _GABARIT.format(qui=qui, trajectoire=cible.consigne(), role_cible=cible.role,
+                           MAX_EXPERIENCES=MAX_EXPERIENCES, MAX_PROJECTS=MAX_PROJECTS,
+                           MAX_BULLETS=MAX_BULLETS)
+
+
+# La forme par defaut : les tests et l'inspection s'y referent.
+SYSTEM_PROMPT = systeme(DEFAUT)
+
+
+def build_system_prompt(schema: dict | None = None, cible: Cible | None = None,
+                        nom: str = "") -> str:
+    """Consigne plus forme de sortie, pour une cible et une personne.
+
+    Ce bloc est identique d'un appel a l'autre POUR UN MEME LOCATAIRE : c'est ce
+    qui le rend rentable a mettre en cache longue duree — le cache est de toute
+    facon par locataire, puisque le bloc de sources qui suit l'est. Le schema y
+    est decrit en clair en plus d'etre impose par l'outil, pour que le chemin de
+    repli par extraction de texte connaisse quand meme la forme exacte attendue.
+    """
+    base = systeme(cible, nom)
     if schema is None:
-        return SYSTEM_PROMPT
+        return base
     return (
-        SYSTEM_PROMPT
+        base
         + "\n=== FORME EXACTE DE LA REPONSE ===\n"
         "Rends UNIQUEMENT un objet JSON conforme a ce schema, sans texte autour,\n"
         "sans bloc de code markdown.\n\n"

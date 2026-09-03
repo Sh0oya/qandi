@@ -5,7 +5,6 @@ est la source de verite dont depend le systeme anti-invention ; s'il devenait un
 sortie de modele, les garde-fous verifieraient un texte contre un autre texte
 produit par le meme modele.
 """
-import io
 import sys
 import tempfile
 import unittest

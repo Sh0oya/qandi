@@ -30,6 +30,7 @@ Le fichier reste un format d'IMPORT et d'EXPORT (`supabase/reprise_profil.py`,
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 from cvgen.app import espace
@@ -203,6 +204,54 @@ def decoder_gardes(brutes: list) -> list[dict]:
 
 def load_corpus() -> str:
     return str(ligne().get("corpus") or "").strip()
+
+
+# Au-dela, le corpus coute plus qu'il ne rend : il pese deja 66 % de l'entree
+# d'une generation. Meme borne que `ingest.MAX_CORPUS_CHARS`, tenue ici pour
+# que les deux chemins d'alimentation ne puissent pas diverger.
+MAX_CORPUS = 120_000
+
+
+def ajouter_au_corpus(nom: str, texte: str) -> int:
+    """Ajoute un document lu au corpus du locataire. Rend la taille apres coup.
+
+    UN CV DEPOSE EST UN ANCIEN CV. Le corpus est « anciens CV et documents de
+    parcours, reservoir de formulations deja utilisees » — et il n'etait
+    alimente que par `python -m cvgen ingest`, depuis des fichiers poses a la
+    main. Un compte neuf, qui depose ses CV par l'ecran, n'en avait donc aucun :
+    le modele redigeait sans le reservoir, a partir du seul profil structure.
+
+    Un meme document ne compte qu'une fois — par son nom ET par son empreinte,
+    parce que dix versions d'un CV portent dix noms et parfois le meme texte.
+    Le plus ancien reste en tete : c'est lui que `fusion` prend comme squelette.
+    """
+    propre = str(texte or "").strip()
+    if not propre:
+        return len(load_corpus())
+    actuel = load_corpus()
+    entete = f"--- DOCUMENT : {nom} ---"
+    empreinte = re.sub(r"\W+", "", propre.lower())[:600]
+    if entete in actuel or (empreinte and empreinte in re.sub(r"\W+", "", actuel.lower())):
+        return len(actuel)
+    morceau = f"{entete}\n{propre}"
+    corpus = f"{actuel}\n\n{morceau}" if actuel else morceau
+    if len(corpus) > MAX_CORPUS:
+        corpus = corpus[:MAX_CORPUS] + "\n[...corpus tronque...]"
+    enregistrer({"corpus": corpus})
+    return len(corpus)
+
+
+def cible():
+    """La cible de carriere de la personne, ou le defaut si elle n'en a pas.
+
+    C'est la seule porte entre `profil.cible` et le noyau. Le defaut reproduit
+    exactement le bareme qui existait en dur : un compte sans cible est note
+    comme avant, ce qui rend le changement verifiable sur les 105 candidatures
+    deja calculees.
+    """
+    from cvgen.core.cv.cible import Cible
+
+    return Cible.depuis(ligne().get("cible"))
 
 
 def profile_block() -> str:

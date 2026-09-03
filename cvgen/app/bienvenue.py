@@ -690,14 +690,16 @@ def poser_cible(champs: dict) -> None:
 
 
 def cible_actuelle() -> dict:
+    """La cible telle que l'ecran l'affiche : celle de la personne, ou le defaut.
+
+    `defaut` dit a l'ecran que rien n'a encore ete choisi — les criteres
+    affiches sont alors ceux du bareme generique, et il vaut mieux le dire que
+    de les faire passer pour un choix.
+    """
     from cvgen.core.cv.cible import DEFAUT
 
-    donnees = _profil.ligne().get("cible")
-    if donnees:
-        return donnees
-    return {"role": DEFAUT.role, "horizon": DEFAUT.horizon,
-            "criteres": [{"cle": c.cle, "poids": c.poids, "quoi": c.quoi,
-                          "consigne": c.consigne} for c in DEFAUT.criteres],
-            "condition_plafond": DEFAUT.condition_plafond,
-            "libelle_plafond": DEFAUT.libelle_plafond, "plafond": DEFAUT.plafond,
-            "defaut": True}
+    objet = _profil.cible()
+    rendu = objet.en_dict()
+    if objet is DEFAUT:
+        rendu["defaut"] = True
+    return rendu

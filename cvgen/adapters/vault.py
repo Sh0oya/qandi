@@ -159,7 +159,8 @@ def application_note(result: dict, header: dict, pdf: Path, render: dict,
     ]
     if traj:
         lines += [
-            f"**Trajectoire vers Forward Deployed a 2 ans : {front['trajectoire']}/100.** "
+            f"**Trajectoire vers {result.get('cible_role') or 'la cible'} a "
+            f"{result.get('cible_horizon') or '2 ans'} : {front['trajectoire']}/100.** "
             f"{traj.get('rationale', '')}", "",
             "### Ce que ce poste construit", "",
             _bullets(traj.get("apports"), "rien d'identifie"), "",

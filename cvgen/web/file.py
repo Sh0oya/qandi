@@ -284,6 +284,12 @@ class File:
             trace("lecture du CV")
             propose = lecture.analyser(job.get("texte", ""), config)
             chemin = lecture.enregistrer(propose, nom)
+            # UN CV DEPOSE EST UN ANCIEN CV : il rejoint le corpus, le reservoir
+            # de formulations que la generation lit. Sans ce geste, un compte
+            # neuf redigeait sans corpus — a partir du seul profil structure.
+            from cvgen.app import profile as _profil
+
+            _profil.ajouter_au_corpus(nom, job.get("texte", ""))
 
             experiences = len(propose.get("experiences") or [])
             questions = len(propose.get("a_confirmer") or [])

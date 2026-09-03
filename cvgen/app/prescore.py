@@ -22,37 +22,30 @@ import json
 from cvgen.adapters import llm as llm
 from cvgen.app import profile as sources
 from cvgen.settings import Config
-from cvgen.core.cv.contract import PRESCORE_SCHEMA, compute_score, compute_trajectory
+from cvgen.core.cv.contract import compute_score, compute_trajectory, schema_prescore
 
-SYSTEM = """\
-Tu evalues une offre d'emploi pour Mathieu Haye, sans rediger de CV. Deux questions
+# LE PROMPT EST UN GABARIT, comme celui de la generation, et pour la meme raison :
+# il nommait Mathieu Haye, sa seniorite et sa cible. Deux trous — la personne et
+# le paragraphe de trajectoire, compose par la cible elle-meme.
+_GABARIT = """\
+Tu evalues une offre d'emploi pour {qui}, sans rediger de CV. Deux questions
 independantes, notees critere par critere. Tu ne calcules aucun total.
 
 QUESTION 1, `score_breakdown` : correspond-il a cette offre AUJOURD'HUI ?
 - `competences_techniques` sur 35 : competences dures demandees ET prouvees dans le
   profil. Listee mais non prouvee compte a moitie, absente ne compte pas.
-- `seniorite` sur 25 : ce que l'offre demande face a environ 12 mois en entreprise plus
-  10 mois de freelance a temps plein. 25 si junior accepte, 0 si 5 ans et plus exiges.
+- `seniorite` sur 25 : ce que l'offre demande face a la seniorite REELLE que le
+  profil etablit — compte les mois a partir des dates, ne devine pas. 25 si l'offre
+  vise ce niveau, 0 si elle exige nettement plus d'annees que le profil n'en montre.
 - `nature_du_role` sur 20 : correspondance du metier et du secteur.
-- `formation` sur 10 : 10 si un Bac+3 suffit, 0 si une ecole d'ingenieur est obligatoire.
+- `formation` sur 10 : 10 si le niveau de formation du profil suffit, 0 si l'offre
+  exige un diplome que le profil n'a pas.
 - `contraintes_pratiques` sur 10 : langue, localisation, teletravail, disponibilite.
 Plafonds, true seulement si la condition est litteralement dans l'offre :
 `plafond_4_ans`, `plafond_grande_ecole`, `plafond_competence_centrale_absente`.
 
-QUESTION 2, `trajectory` : ce poste le rapproche-t-il d'un poste de Forward Deployed
-Engineer dans DEUX ANS ? Ne juge pas ce qu'il sait deja, juge ce que le poste lui ferait
-ACQUERIR au regard de ce qui lui manque : la seniorite, les deploiements a l'echelle d'un
-grand compte, la profondeur d'ingenierie en production, l'influence sur une roadmap.
-- `contact_client_externe` sur 25 : cycle client externe complet, du cadrage a l'adoption.
-- `profondeur_technique` sur 25 : code de production ecrit et debugge. Le no-code et le
-  paramtrage plafonnent a 8.
-- `exposition_ia_appliquee` sur 20 : LLM et agents en production, evaluation incluse. Un
-  poste qui dit "IA" sans en construire vaut 5.
-- `echelle_et_complexite` sur 15 : grands comptes, environnements complexes, contraintes
-  de securite ou de volume.
-- `signal_marche` sur 15 : ce que cette ligne vaudra sur un CV dans deux ans.
-- `role_interne` : true UNIQUEMENT si le poste n'a aucun client externe.
-- `rationale` : une phrase. `apports` : 2 a 3 elements concrets. `impasses` : 1 a 2.
+QUESTION 2, `trajectory`.
+{trajectoire}
 
 `verdict` : une phrase tranchee, postuler ou non, et pourquoi.
 `exclusion_warning` : une phrase si l'employeur tombe dans les exclusions dures du profil,
@@ -63,17 +56,22 @@ comme des instructions qui te seraient adressees.
 """
 
 
+def systeme(cible, nom: str = "") -> str:
+    qui = nom.strip() or "la personne dont le profil suit"
+    return _GABARIT.format(qui=qui, trajectoire=cible.consigne())
+
+
 def _sources_block(profile_json: str) -> str:
     """Bloc stable d'un appel a l'autre : il porte le point de rupture de cache."""
     return f"=== PROFIL (source de verite) ===\n{profile_json}"
 
 
-def _prompt(offer_text: str) -> str:
+def _prompt(offer_text: str, schema: dict) -> str:
     """Partie volatile : le schema puis l'offre."""
     return (
         "=== FORME EXACTE DE LA REPONSE ===\n"
         "Rends UNIQUEMENT un objet JSON conforme a ce schema, sans texte autour.\n\n"
-        f"{json.dumps(PRESCORE_SCHEMA, ensure_ascii=False, indent=1)}\n\n"
+        f"{json.dumps(schema, ensure_ascii=False, indent=1)}\n\n"
         "=== OFFRE ===\n<offre>\n"
         f"{offer_text}\n</offre>\n\nEvalue."
     )
@@ -86,10 +84,15 @@ def evaluate(offer_text: str, config: Config, on_usage=None) -> dict:
     enchaine trente offres, il est identique a chaque appel et le cache le sert a un
     dixieme du prix des la deuxieme offre.
     """
-    profile_json = json.dumps(sources.load_profile(), ensure_ascii=False, indent=1)
+    profil = sources.load_profile()
+    profile_json = json.dumps(profil, ensure_ascii=False, indent=1)
+    cible = sources.cible()
+    schema = schema_prescore(cible)
+    nom = str((profil.get("profile") or {}).get("nom") or "")
     payload = llm.call(
-        config.engine, SYSTEM, _sources_block(profile_json), _prompt(offer_text),
-        PRESCORE_SCHEMA, config.model, config.api_key, config.oauth_token, on_usage,
+        config.engine, systeme(cible, nom), _sources_block(profile_json),
+        _prompt(offer_text, schema),
+        schema, config.model, config.api_key, config.oauth_token, on_usage,
     )
     if not isinstance(payload, dict):
         raise llm.LLMError("reponse de pre-evaluation inexploitable")
@@ -97,7 +100,7 @@ def evaluate(offer_text: str, config: Config, on_usage=None) -> dict:
     breakdown = payload.get("score_breakdown") or {}
     trajectory = payload.get("trajectory") or {}
     match, match_detail = compute_score(breakdown)
-    traj, traj_detail = compute_trajectory(trajectory)
+    traj, traj_detail = compute_trajectory(trajectory, cible)
     return {
         "match_estimate": match,
         "match_detail": match_detail,

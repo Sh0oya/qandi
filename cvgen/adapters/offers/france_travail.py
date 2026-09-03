@@ -19,7 +19,6 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import datetime, timedelta
 
 from .base import UA, ConnectorError, Query, RawOffer, get_json
 

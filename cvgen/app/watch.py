@@ -33,12 +33,10 @@ import urllib.request
 from dataclasses import dataclass, field
 from datetime import datetime
 from html import unescape
-from pathlib import Path
 
 from cvgen.adapters import offers as connectors
 from cvgen.core.adresse import adresse_publique, scheme_permis
 from . import applications as _apps
-from . import espace
 from . import profile as _profil
 from cvgen.adapters.offers.base import UA, ConnectorError
 

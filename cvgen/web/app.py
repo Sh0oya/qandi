@@ -58,7 +58,6 @@ from cvgen.app import comptes as _comptes
 from cvgen.app import depot
 from cvgen.app import espace
 from cvgen.app import ingest
-from cvgen.app import profile as _profil
 from cvgen.app import tracking as suivi
 from cvgen.app import watch as veille
 from cvgen.settings import load_config

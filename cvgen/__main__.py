@@ -221,9 +221,6 @@ def cmd_obsidian(args) -> int:
     from cvgen.app import espace
 
     with _dans_le_compte(args):
-        from cvgen.app import tracking as review
-        from cvgen.app.generate import build_header
-
         config = load_config()
         if not config.vault:
             raise SystemExit(
@@ -262,19 +259,17 @@ def cmd_obsidian(args) -> int:
             print(f"  ecrit : {path}")
 
         if args.history:
-            header = build_header(raw)
-            count = 0
-            for entry in review.load_entries():
-                trace = entry.pdf.with_suffix(".json")
-                if not trace.exists():
-                    continue
-                data = json.loads(trace.read_text(encoding="utf-8"))
-                note = obsidian.write_application(
-                    vault, data.get("result", {}), header, entry.pdf,
-                    data.get("render", {}), data.get("offer_url", ""),
-                )
-                count += 1
-            print(f"  {count} candidatures rejouees dans {vault / obsidian.FOLDER / obsidian.APPLICATIONS}")
+            # CE CHEMIN PLANTAIT. Il lisait `entry.pdf`, un chemin local qui
+            # n'existe plus depuis que le document vit dans le bucket sous
+            # <uid>/<uuid>.pdf : `Entry` porte une cle de stockage, pas un
+            # fichier, et la trace JSON d'a-cote n'a pas suivi. Rejouer
+            # l'historique demande de reconstruire les notes depuis la base —
+            # un autre travail. Le dire vaut mieux qu'une AttributeError apres
+            # avoir demande un mot de passe.
+            raise SystemExit(
+                "obsidian --history n'est plus disponible : les documents vivent en "
+                "base et dans le bucket, plus dans out/. Les notes se creent au fil "
+                "des generations.")
         return 0
 
 
