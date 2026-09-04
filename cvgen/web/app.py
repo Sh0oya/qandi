@@ -153,9 +153,9 @@ def locataire(
     """Qui fait cette requete. Rien d'autre : le droit de faire quoi vit en base.
 
     LE COOKIE NE PORTE PAS DE JETON. Il porte 32 octets aleatoires qui n'ont de
-    sens que dans le dictionnaire des sessions de ce processus. Vole, il vaut
-    jusqu'a la deconnexion — un JWT vole, lui, vaut une heure quoi qu'on fasse,
-    parce qu'un JWT ne se revoque pas.
+    sens que par leur empreinte dans la table des sessions. Vole, il vaut
+    jusqu'a la deconnexion, sur toute instance — un JWT vole, lui, vaut une
+    heure quoi qu'on fasse, parce qu'un JWT ne se revoque pas.
     """
     session = comptes.reprendre(biscuit)
     if session is None:
@@ -537,7 +537,8 @@ def reglages(request: Request, session: _comptes.Session = Depends(locataire)):
         return page(request, "reglages.html", session, onglet="reglages",
                     cle_extension=cle,
                     extension={"dossier": "extension\\", "raccourci": "Ctrl+Shift+Y"},
-                    jours_relance=JOURS_RELANCE)
+                    jours_relance=JOURS_RELANCE,
+                    sessions_persistantes=comptes.persistant())
 
 
 @app.get("/profil")
@@ -1044,6 +1045,20 @@ def run(port: int | None = None) -> None:
     if not config.supabase_prete:
         print("  ATTENTION : SUPABASE_URL / SUPABASE_ANON_KEY manquent dans .env — "
               "personne ne pourra se connecter.", flush=True)
+    else:
+        # Le repli en memoire marche, et c'est bien le probleme : sans cette
+        # ligne, on ne saurait qu'au premier redemarrage en ligne que tout le
+        # monde a ete deconnecte.
+        try:
+            persistantes = comptes.persistant()
+        except Exception as exc:  # noqa: BLE001 — un avertissement, pas un refus de demarrer
+            print(f"  ATTENTION : la base ne repond pas ({type(exc).__name__}) — "
+                  "les sessions ne survivront pas au serveur.", flush=True)
+        else:
+            if not persistantes:
+                print("  ATTENTION : sessions en memoire — un redemarrage deconnecte "
+                      "tout le monde. Pose SUPABASE_SERVICE_KEY et applique "
+                      "supabase/004_sessions.sql.", flush=True)
     uvicorn.run(app, host="127.0.0.1", port=p, log_level="warning")
 
 

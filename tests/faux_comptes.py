@@ -1,26 +1,45 @@
 """Des comptes de test, poses sur la fausse base.
 
-CE QUI EST DOUBLE ET CE QUI NE L'EST PAS. Seuls les trois points qui parlent
-reellement au reseau sont remplaces : `inscrire`, `entrer` et `_renouveler`.
-Tout le reste — la duree de vie d'une session, le renouvellement anticipe, la
-fermeture, l'emission et la resolution d'une cle d'extension — est le vrai code
-de `cvgen/app/comptes.py`. Un double qui reimplemente la logique qu'il pretend
-tester ne teste rien.
+CE QUI EST DOUBLE ET CE QUI NE L'EST PAS. Seuls les points qui parlent
+reellement au reseau sont remplaces : `inscrire`, `entrer`, `_rafraichir` (le
+seul appel a Supabase du renouvellement), `client` et `resoudre_cle`. Tout le
+reste — le magasin de sessions et son compare-and-set, la relecture de la ligne
+a chaque requete, la reservation du renouvellement, l'adoption d'un jeton
+renouvele ailleurs, l'inactivite, la fermeture, la purge — est le vrai code de
+`cvgen/app/comptes.py`, branche sur `MagasinBase` avec le client de service de
+la fausse base. Un double qui reimplemente la logique qu'il pretend tester ne
+teste rien.
+
+POURQUOI `_rafraichir` ET NON `_renouveler`. L'ancien double remplacait
+`_renouveler` en entier : la relecture avant l'appel reseau, la reservation et
+l'ecriture conditionnelle ne s'executaient jamais en test, et compter les
+appels a Supabase etait impossible. La couture est maintenant sur l'appel
+seul ; `self.rafraichis` compte combien de fois il a eu lieu.
 """
 from __future__ import annotations
 
+import re
 import secrets
 import time
 import uuid
+from types import SimpleNamespace
 
-from cvgen.app.comptes import Comptes, CompteRefuse, MOT_DE_PASSE_MINIMUM, Session
+from cvgen.app.comptes import (Comptes, CompteRefuse, MOT_DE_PASSE_MINIMUM,
+                               MagasinBase, Session)
+
+UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 
 
 class FauxComptes(Comptes):
     def __init__(self, config, base) -> None:
-        super().__init__(config)
+        # Le magasin est injecte : le vrai `MagasinBase`, mais dont le client
+        # de service vient de la fausse base. Sans cette injection, le vrai
+        # `__init__` construirait `base.service(config)` sur le .env reel.
+        super().__init__(config, magasin=MagasinBase(base.service))
         self.faux = base
         self._identites: dict[str, tuple[str, str]] = {}   # courriel -> (uid, mdp)
+        self.rafraichis = 0
+        self._tours = 0
 
     # --------------------------------------------------------- l'inscription
 
@@ -46,14 +65,25 @@ class FauxComptes(Comptes):
             jeton="jwt-" + connu[0], rafraichir="refresh-" + connu[0],
             expire_a=time.time() + 3600, vue_le=time.time(),
         )
-        with self._verrou:
-            self._sessions[session.id] = session
+        # Par le magasin, comme `_ouvrir` : jamais dans `_sessions` en direct.
+        self._enregistrer(session)
         self.assurer_profil(session)
         return session
 
-    def _renouveler(self, session: Session) -> bool:
-        session.expire_a = time.time() + 3600
-        return True
+    # ------------------------------------------------------ le renouvellement
+
+    def _rafraichir(self, rafraichir: str):
+        """Le seul appel reseau du renouvellement. Rend une session Supabase
+        neuve, avec un jeton qui tourne a chaque tour."""
+        self.rafraichis += 1
+        self._tours += 1
+        trouve = UUID.search(rafraichir or "")
+        uid = trouve.group(0) if trouve else "inconnu"
+        return SimpleNamespace(
+            access_token=f"jwt2-{uid}-{self._tours}",
+            refresh_token=f"refresh2-{uid}-{self._tours}",
+            expires_in=3600,
+        )
 
     # LE CLIENT VIENT DE LA FAUSSE BASE, MAIS IL EST LIE AU MEME IDENTIFIANT
     # QUE LA SESSION : c'est ce lien-la qui est teste, pas la fabrication du

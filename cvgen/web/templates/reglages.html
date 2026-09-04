@@ -231,6 +231,19 @@
         </div>
 
       </dl>
+
+      {#
+        Une information d'exploitation, pas une alerte : le panneau reste
+        neutre. Elle n'apparait que si le serveur tourne sur le repli en
+        memoire — c'est ici que ca se voit, parce que c'est ici que ca gene :
+        l'extension emprunte la session, et une session en memoire meurt avec
+        le processus.
+      #}
+      {% if not sessions_persistantes %}
+        <p class="panneau__mot">Les sessions vivent en mémoire&nbsp;: après un redémarrage du serveur,
+           une capture sans onglet Qandi ouvert échouera. Applique
+           <span class="mono">supabase/004_sessions.sql</span>.</p>
+      {% endif %}
     </div>
   </section>
 

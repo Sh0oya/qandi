@@ -13,8 +13,8 @@ application l'avaient deja oubliee.
                                           l'arrete pas
 
 La deuxieme n'est pas une version confortable de la premiere : c'est un autre
-outil. Elle sert a trois choses, ecrites en toutes lettres dans `service()`, et
-a rien d'autre.
+outil. Elle sert a quatre choses, ecrites en toutes lettres dans `service()`,
+et a rien d'autre.
 
 POURQUOI UN CLIENT PAR SESSION ET NON PAR REQUETE. Construire un `Client`
 construit aussi ses clients HTTP, donc son pool de connexions ; en faire un par
@@ -91,15 +91,22 @@ def du_locataire(config: Config, jeton: str) -> Client:
 
 
 def service(config: Config) -> Client:
-    """BYPASSRLS. Trois usages, et aucun autre.
+    """BYPASSRLS. Quatre usages, et aucun autre.
 
     1. resoudre une cle d'extension vers son proprietaire — l'extension n'a pas
        de JWT, il faut bien savoir a qui elle appartient avant d'en fabriquer un ;
-    2. la reprise des donnees (`supabase/reprise.py`) ;
+    2. la reprise des donnees (`supabase/reprise_profil.py --service`) ;
     3. la suppression de compte, qui doit vider le stockage avant que les
-       cascades effacent les lignes.
+       cascades effacent les lignes ;
+    4. lire et ecrire la table des sessions (`004_sessions.sql`), parce qu'on
+       cherche justement le JWT a partir d'un cookie qui n'en porte pas — il
+       n'y a pas d'auth.uid() au moment ou on le cherche.
 
-    Tout le reste passe par `du_locataire`. Si une quatrieme raison apparait,
+    Les appelants reels : `cvgen/app/comptes.py` (usages 1, 3 et 4 — le 4 par
+    `MagasinBase`, qui recoit ce constructeur en fabrique) et
+    `supabase/reprise_profil.py` (usage 2).
+
+    Tout le reste passe par `du_locataire`. Si une cinquieme raison apparait,
     elle s'ecrit ici avant d'etre codee ailleurs : c'est la liste qui tient la
     garantie, pas la bonne volonte de celui qui appelle.
     """

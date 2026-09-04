@@ -94,6 +94,16 @@ def main() -> int:
     mode = "ECRITURE" if args.vraiment else "SIMULATION"
     print(f"\n  {mode} — compte {session.courriel} ({session.utilisateur[:8]}…)")
 
+    # Fermee dans un `finally` : depuis que les sessions vivent en base, une
+    # session ouverte par un script et laissee la est une ligne qui porte un
+    # JWT pour rien, jusqu'a la purge.
+    try:
+        return _copier_tout(args, gestion, session)
+    finally:
+        gestion.sortir(session.id)
+
+
+def _copier_tout(args, gestion, session) -> int:
     with espace.sous(session.utilisateur, gestion.client(session)):
         if args.vraiment:
             espace.preparer()
@@ -125,7 +135,6 @@ def main() -> int:
         else:
             print("  Les originaux n'ont pas bouge : profile/ et out/ sont intacts.")
 
-    gestion.sortir(session.id)
     return 0
 
 

@@ -87,7 +87,14 @@ créer un. Ce que ça change, concrètement :
   mettre une offre en file.
 
 Configuration requise dans `.env` : `SUPABASE_URL`, `SUPABASE_ANON_KEY` et
-`SUPABASE_SERVICE_KEY` — voir `.env.example`. Le schéma est dans `supabase/`.
+`SUPABASE_SERVICE_KEY` — voir `.env.example`. Le schéma est dans `supabase/`, en
+quatre migrations à appliquer dans l'ordre (`001_socle`, `002_extension`,
+`003_profil`, `004_sessions`).
+
+Les sessions vivent dans la table `session` (`004_sessions.sql`), lue avec la
+clé de service : sans `SUPABASE_SERVICE_KEY`, ou sans cette migration, elles
+retombent en mémoire et **un redémarrage du serveur déconnecte tout le monde**.
+Le serveur le dit au démarrage, `python -m cvgen doctor` aussi.
 
 Le tableau de bord tient en quatre onglets : **Accueil**, **Trouver**, **Suivre**,
 **Réglages**. Thème clair et sombre, au choix.

@@ -337,6 +337,22 @@ def cmd_doctor(args) -> int:
 
         check("mail SMTP", config.mail_ready,
               f"vers {config.mail_to}" if config.mail_ready else f"absent de .env : {config.mail_missing}")
+
+        # Les sessions ne survivent au serveur que si la cle de service est la
+        # ET que 004 est appliquee. Le repli en memoire ne se plaint que sur
+        # stderr au premier usage : ici on le demande explicitement.
+        from cvgen.app import comptes as _comptes
+
+        try:
+            sessions_ok = _comptes.Comptes(config).persistant()
+        except Exception as exc:  # noqa: BLE001 — doctor decrit, il ne tombe pas
+            sessions_ok, sessions_detail = False, f"la base ne repond pas ({type(exc).__name__})"
+        else:
+            sessions_detail = ("en base" if sessions_ok
+                               else "absente : applique supabase/004_sessions.sql"
+                               if config.supabase_cle_service
+                               else "SUPABASE_SERVICE_KEY absente de .env")
+        check("table des sessions", sessions_ok, sessions_detail)
         check("plan de travail", True, str(espace.sortie()))
 
         print("\n".join(lines))

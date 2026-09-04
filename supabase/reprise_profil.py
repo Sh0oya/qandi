@@ -73,7 +73,7 @@ def main() -> int:
         print("SUPABASE_URL et SUPABASE_ANON_KEY manquent dans .env")
         return 1
 
-    gestion = None
+    gestion = session = None
     if args.service:
         # USAGE N. 2 DE LA LISTE ECRITE DANS adapters/base.py : « la reprise des
         # donnees ». Une migration ponctuelle, lancee a la main, sur un compte
@@ -101,6 +101,19 @@ def main() -> int:
     porte = "cle de service" if args.service else "session"
     print(f"\n  {mode} — compte {courriel} ({utilisateur[:8]}…) via {porte}")
 
+    # La session est fermee dans un `finally` : depuis que les sessions vivent
+    # en base, une session ouverte par un script et jamais fermee est une ligne
+    # qui porte un JWT pour rien, jusqu'a la purge.
+    try:
+        return _reprendre(args, utilisateur, client)
+    finally:
+        if args.service:
+            base.fermer(client)
+        elif gestion is not None and session is not None:
+            gestion.sortir(session.id)
+
+
+def _reprendre(args, utilisateur: str, client) -> int:
     with espace.sous(utilisateur, client):
         fichier = espace.profil_json()
         corpus_fichier = espace.corpus_txt()
@@ -109,14 +122,12 @@ def main() -> int:
         if not fichier.exists():
             print("  aucun profile.json dans l'espace de ce compte.")
             print("  Lance d'abord : python supabase/reprise_fichiers.py --compte … --vraiment")
-            _fermer(gestion, client, args.service)
             return 1
 
         try:
             brut = json.loads(fichier.read_text(encoding="utf-8"))
         except json.JSONDecodeError as exc:
             print(f"  {fichier.name} n'est pas un JSON valide : {exc}")
-            _fermer(gestion, client, args.service)
             return 1
 
         contenu = _profil.filtrer(brut)
@@ -177,16 +188,7 @@ def main() -> int:
         else:
             print("\n  Rien n'a ete ecrit. Relance avec --vraiment.")
 
-    _fermer(gestion, client, args.service)
     return 0
-
-
-def _fermer(gestion, client, par_service: bool) -> None:
-    if par_service:
-        base.fermer(client)
-    elif gestion is not None:
-        for identifiant in list(gestion._sessions):
-            gestion.sortir(identifiant)
 
 
 if __name__ == "__main__":

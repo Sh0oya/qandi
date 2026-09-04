@@ -17,6 +17,15 @@ que les vingt politiques de `001_socle.sql` :
     delete      idem
     stockage    refuse tout objet dont le premier segment n'est pas l'appelant,
                 les sauts de repertoire et les chemins absolus compris
+    session     N'A AUCUNE POLITIQUE (004) : un client de personne n'y lit
+                rien et n'y ecrit rien, quel que soit le filtre. Seul le
+                client de service (`FausseBase.service()`) y passe
+
+UNE TABLE SANS POLITIQUE N'EST PAS UNE TABLE OU LE FAUX PEUT ETRE PERMISSIF.
+Sans `SANS_POLITIQUE`, ce double rendrait a un client de personne les lignes
+`session` dont `utilisateur` est le sien — plus que la vraie base, qui rend
+zero. Un `session_de` ecrit par erreur avec le client de la personne passerait
+vert ici et rendrait vide en production.
 
 Ce n'est pas Postgres : il n'y a ni contrainte, ni type, ni cle etrangere
 composite. Ce que ce double couvre, c'est le comportement de `cvgen/app` et
@@ -26,12 +35,29 @@ contre la vraie base par `supabase/verifier_isolation.py`.
 from __future__ import annotations
 
 import re
+import threading
 import uuid
 from datetime import datetime, timezone
+
+from postgrest.exceptions import APIError
+
+# Les tables de 004 : RLS force, `revoke all` pour anon et authenticated, et
+# pas une politique. Seule la cle de service y passe.
+SANS_POLITIQUE = {"session"}
 
 
 class RefusRLS(RuntimeError):
     """Ce que rend PostgREST quand une politique refuse une ecriture."""
+
+
+def _table_absente(nom: str) -> APIError:
+    """Ce que PostgREST rend pour une table hors de son cache de schema : PAS
+    « relation does not exist » (ca, c'est Postgres), mais PGRST205."""
+    return APIError({
+        "code": "PGRST205",
+        "message": f"Could not find the table 'public.{nom}' in the schema cache",
+        "hint": None, "details": None,
+    })
 
 
 def _maintenant() -> str:
@@ -44,14 +70,25 @@ class FausseBase:
     def __init__(self) -> None:
         self.tables: dict[str, list[dict]] = {
             "profil": [], "candidature": [], "question": [],
-            "depot": [], "travail": [],
+            "depot": [], "travail": [], "session": [],
         }
         self.objets: dict[str, bytes] = {}
         # Pour verifier, dans un test, ce que la base a REELLEMENT vu passer.
+        # Le troisieme element est l'appelant : un identifiant, ou "service".
         self.requetes: list[tuple[str, str, str]] = []
+        # UNE REQUETE A LA FOIS, comme Postgres verrouille une ligne pendant un
+        # update. Sans ca, deux threads qui font le compare-and-set de la
+        # reservation de renouvellement pourraient tous deux lire « libre »
+        # entre `_correspond` et `ligne.update` : le test qui prouve qu'un
+        # seul renouvelle passerait ou tomberait selon l'ordonnanceur.
+        self._verrou = threading.RLock()
 
     def client(self, utilisateur: str) -> "FauxClient":
         return FauxClient(self, utilisateur)
+
+    def service(self) -> "FauxClientService":
+        """Le client de service : BYPASSRLS, personne derriere."""
+        return FauxClientService(self)
 
     def poser(self, table: str, ligne: dict) -> dict:
         """Insere sans passer par le RLS : sert a preparer l'etat d'un test."""
@@ -71,6 +108,40 @@ class FauxClient:
     def table(self, nom: str) -> "FausseRequete":
         return FausseRequete(self._base, self._utilisateur, nom)
 
+    def rpc(self, nom: str, params=None):
+        # Crochet du chantier 2 (le quota). Volontairement pas implemente :
+        # un faux qui rendrait quelque chose ici sans qu'on l'ait decide
+        # cacherait exactement l'appel qu'on voudra compter.
+        raise NotImplementedError(
+            f"rpc({nom!r}) : le faux ne double pas encore les fonctions")
+
+
+class FauxClientService(FauxClient):
+    """Le client de service : il saute `_lisibles` et le controle de
+    proprietaire, et ses requetes se journalisent sous "service"."""
+
+    def __init__(self, base: FausseBase) -> None:
+        super().__init__(base, utilisateur=None)
+        self.auth = _FauxAuthService()
+
+    def table(self, nom: str) -> "FausseRequete":
+        return FausseRequete(self._base, None, nom, service=True)
+
+    @property
+    def postgrest(self):                     # touche par MagasinBase, comme le vrai
+        return self
+
+
+class _FauxAuthService:
+    """Crochet du chantier 3 (`auth.admin.delete_user`). Pas implemente."""
+
+    def __init__(self) -> None:
+        self.admin = self
+
+    def delete_user(self, uid: str):
+        raise NotImplementedError(
+            "auth.admin.delete_user : le faux ne double pas encore l'administration")
+
 
 class Reponse:
     def __init__(self, data, count=None) -> None:
@@ -79,9 +150,11 @@ class Reponse:
 
 
 class FausseRequete:
-    def __init__(self, base: FausseBase, utilisateur: str, table: str) -> None:
+    def __init__(self, base: FausseBase, utilisateur, table: str,
+                 service: bool = False) -> None:
         self._base = base
         self._moi = utilisateur
+        self._service = service
         self._table = table
         self._verbe = "select"
         self._charge = None
@@ -131,6 +204,22 @@ class FausseRequete:
         self._filtres.append(("in", colonne, list(valeurs)))
         return self
 
+    def lt(self, colonne, valeur):
+        self._filtres.append(("lt", colonne, valeur))
+        return self
+
+    def or_(self, filtres: str):
+        """`or_('a.is.null,b.lt."x"')` : la syntaxe de PostgREST, ou une valeur
+        entre guillemets peut porter des points et des virgules."""
+        branches = []
+        for morceau in re.findall(r'[^,]+?\.[a-z]+\."[^"]*"|[^,]+', filtres):
+            colonne, genre, valeur = morceau.split(".", 2)
+            if valeur.startswith('"') and valeur.endswith('"'):
+                valeur = valeur[1:-1]
+            branches.append((genre, colonne, valeur))
+        self._filtres.append(("or", branches, None))
+        return self
+
     def is_(self, colonne, valeur):
         self._filtres.append(("nis" if self._nie else "is", colonne, valeur))
         self._nie = False
@@ -158,28 +247,58 @@ class FausseRequete:
         Pas apres les filtres de l'appelant : avant. C'est ce qui fait qu'une
         requete sans clause de proprietaire ne rend rien de plus.
         """
-        return [l for l in self._base.tables[self._table]
-                if l.get("utilisateur") == self._moi]
+        lignes = self._base.tables[self._table]
+        if self._service:
+            return lignes                           # BYPASSRLS : tout
+        if self._table in SANS_POLITIQUE:
+            return []                               # aucune politique : rien
+        return [l for l in lignes if l.get("utilisateur") == self._moi]
+
+    def _ecriture_permise(self, ligne: dict | None = None) -> None:
+        """Le WITH CHECK, et le `revoke all` des tables sans politique."""
+        if self._service:
+            return
+        if self._table in SANS_POLITIQUE:
+            raise RefusRLS(f"permission denied for table {self._table}")
+        if ligne is not None and ligne.get("utilisateur") != self._moi:
+            raise RefusRLS(
+                "new row violates row-level security policy "
+                f"for table \"{self._table}\"")
+
+    @staticmethod
+    def _un(genre, colonne, valeur, ligne) -> bool:
+        actuelle = ligne.get(colonne)
+        if genre == "eq":
+            return actuelle == valeur
+        if genre == "neq":
+            return actuelle != valeur
+        if genre == "in":
+            return actuelle in valeur
+        if genre == "lt":
+            return actuelle is not None and str(actuelle) < str(valeur)
+        if genre == "is" and valeur == "null":
+            return actuelle is None
+        if genre == "nis" and valeur == "null":
+            return actuelle is not None
+        return True
 
     def _correspond(self, ligne: dict) -> bool:
         for genre, colonne, valeur in self._filtres:
-            actuelle = ligne.get(colonne)
-            if genre == "eq" and actuelle != valeur:
-                return False
-            if genre == "neq" and actuelle == valeur:
-                return False
-            if genre == "in" and actuelle not in valeur:
-                return False
-            if genre == "is" and valeur == "null" and actuelle is not None:
-                return False
-            if genre == "nis" and valeur == "null" and actuelle is None:
+            if genre == "or":
+                if not any(self._un(g, c, v, ligne) for g, c, v in colonne):
+                    return False
+            elif not self._un(genre, colonne, valeur, ligne):
                 return False
         return True
 
     def execute(self) -> Reponse:
-        self._base.requetes.append((self._verbe, self._table, self._moi))
+        self._base.requetes.append(
+            (self._verbe, self._table, "service" if self._service else self._moi))
+        if self._table not in self._base.tables:
+            raise _table_absente(self._table)
         methode = getattr(self, f"_faire_{self._verbe}")
-        return methode()
+        with self._base._verrou:
+            return methode()
 
     def _faire_select(self) -> Reponse:
         lignes = [l for l in self._lisibles() if self._correspond(l)]
@@ -197,10 +316,7 @@ class FausseRequete:
         for brute in charges:
             ligne = dict(brute)
             # WITH CHECK : on n'insere pas pour quelqu'un d'autre.
-            if ligne.get("utilisateur") != self._moi:
-                raise RefusRLS(
-                    "new row violates row-level security policy "
-                    f"for table \"{self._table}\"")
+            self._ecriture_permise(ligne)
             ligne.setdefault("id", str(uuid.uuid4()))
             ligne.setdefault("cree_le", _maintenant())
             if self._table == "candidature":
@@ -210,8 +326,7 @@ class FausseRequete:
         return Reponse(creees)
 
     def _faire_update(self) -> Reponse:
-        if "utilisateur" in self._charge and self._charge["utilisateur"] != self._moi:
-            raise RefusRLS("new row violates row-level security policy")
+        self._ecriture_permise(self._charge if "utilisateur" in self._charge else None)
         touchees = []
         for ligne in self._lisibles():
             if not self._correspond(ligne):
@@ -227,8 +342,7 @@ class FausseRequete:
         rendues = []
         for brute in charges:
             ligne = dict(brute)
-            if ligne.get("utilisateur") != self._moi:
-                raise RefusRLS("new row violates row-level security policy")
+            self._ecriture_permise(ligne)
             cle = "utilisateur" if self._table == "profil" else "id"
             existante = next(
                 (l for l in self._lisibles() if l.get(cle) == ligne.get(cle)
@@ -249,9 +363,11 @@ class FausseRequete:
         return Reponse(rendues)
 
     def _faire_delete(self) -> Reponse:
+        self._ecriture_permise()
         gardees, otees = [], []
+        lisibles = self._lisibles()
         for ligne in self._base.tables[self._table]:
-            if ligne.get("utilisateur") == self._moi and self._correspond(ligne):
+            if any(ligne is l for l in lisibles) and self._correspond(ligne):
                 otees.append(dict(ligne))
             else:
                 gardees.append(ligne)
