@@ -8,7 +8,7 @@
 <body>
 
 <!--
-  Les huit etats de l'extension, tous presents dans le document et montres un a
+  Les neuf etats de l'extension, tous presents dans le document et montres un a
   un par [data-etat]. Aucun n'est construit en JavaScript : un etat qui n'existe
   que dans une chaine de caracteres finit toujours par diverger de sa feuille de
   style, et surtout il echappe a la relecture.
@@ -115,6 +115,19 @@
       </p>
       <button class="btn btn--calme" type="button" data-relire>Relire la page</button>
       <p class="sous">ou sélectionne le texte à la main et colle-le dans Qandi</p>
+    </section>
+
+    <!-- ----------------------------------------------------------- plafond -->
+    <!--
+      Le mois est plein. La page n'y est pour rien : pas de « Relire la page »,
+      qui enverrait chercher le defaut du cote de l'offre. Le motif vient du
+      serveur — il porte le plafond et la date ou le compteur repart — et le
+      seul geste utile est d'aller voir son compte dans Qandi.
+    -->
+    <section class="vue vue--plafond">
+      <p class="dit" data-plafond-dit></p>
+      <button class="btn btn--terre" type="button" data-ouvrir-3>Ouvrir Qandi</button>
+      <p class="sous">L’offre n’est pas gardée : recapture-la quand le compteur sera reparti.</p>
     </section>
 
     <!-- -------------------------------------------------------- impossible -->

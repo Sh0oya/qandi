@@ -105,7 +105,7 @@
     </div>
   </section>
 
-  <!-- 3. Extension Chrome -------------------------------------------------- -->
+  <!-- 2. Deposer un CV ------------------------------------------------------ -->
   {#
     LE DEPOT DE CV. Le seul endroit de cet ecran qui ECRIT quelque chose — et
     encore : il ecrit une proposition a part, jamais le profil. Le profil est la
@@ -148,6 +148,34 @@
     </div>
   </section>
 
+  <!-- 3. Ce mois ----------------------------------------------------------- -->
+  {#
+    LE PLAFOND EST TERRE, JAMAIS MOUTARDE. Moutarde dit « ce qui attend » ; a
+    24 sur 30, rien n'attend. La legende n'a pas de teinte pour « ca approche » :
+    l'approche se dit en mots, sous six restants. Le bandeau reste neutre
+    jusqu'au plafond, et passe en terre quand il est atteint — le refus, le
+    plafond, la limite. Le nombre en grand est celui des CV rediges ; le plafond
+    est dans l'unite, comme les jours de relance au-dessus.
+  #}
+  <section class="panneau panneau--b" aria-labelledby="t-mois">
+    <div class="bandeau{{ ' bandeau--terre' if quota.atteint }}">
+      <h2 id="t-mois">Ce mois</h2>
+      <p>Ce que ton abonnement permet.</p>
+    </div>
+    <div class="panneau__corps">
+      <p class="seuil">
+        <span class="seuil__n">{{ quota.faites }}</span>
+        <span class="seuil__u">CV rédigés sur {{ quota.plafond }}</span>
+      </p>
+      <p class="panneau__mot">Le compteur repart à zéro le {{ quota.remise }}.{% if quota.reste <= 6 and not quota.atteint %}
+         Il t’en reste {{ quota.reste }}.{% endif %}</p>
+      {% if quota.en_file %}
+        <p class="panneau__mot">{{ quota.en_file }} en file, qui compteront quand elles seront rédigées.</p>
+      {% endif %}
+    </div>
+  </section>
+
+  <!-- 4. Extension Chrome -------------------------------------------------- -->
   <section class="panneau" aria-labelledby="t-extension">
     <div class="bandeau">
       <h2 id="t-extension">Extension Chrome</h2>
@@ -247,7 +275,7 @@
     </div>
   </section>
 
-  <!-- 4. Sources ------------------------------------------------------------ -->
+  <!-- 5. Sources ------------------------------------------------------------ -->
   <section class="panneau panneau--b" aria-labelledby="t-sources">
     <div class="bandeau bandeau--turquoise">
       <h2 id="t-sources">Sources</h2>

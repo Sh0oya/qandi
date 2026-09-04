@@ -138,6 +138,9 @@ body {
 .popup[data-etat="impossible"] .tete { background: color-mix(in oklab, var(--moutarde) 26%, var(--creux)); }
 .popup[data-etat="bloque"]     .tete { background: color-mix(in oklab, var(--terre) 26%, var(--creux)); }
 .popup[data-etat="panne"]      .tete { background: color-mix(in oklab, var(--terre) 26%, var(--creux)); }
+/* Le plafond du mois est terre — le refus, la limite — jamais moutarde : rien
+   n'attend, et rien ne se debloque en relisant la page. */
+.popup[data-etat="plafond"]    .tete { background: color-mix(in oklab, var(--terre) 26%, var(--creux)); }
 
 .popup[data-etat="offre"]   .tete__signe,
 .popup[data-etat="envoyee"] .tete__signe { background: var(--avocat-fonce); }
@@ -145,7 +148,8 @@ body {
 .popup[data-etat="absent"]  .tete__signe { background: var(--turquoise-fonce); }
 .popup[data-etat="courte"]     .tete__signe,
 .popup[data-etat="impossible"] .tete__signe { background: var(--moutarde-fonce); }
-.popup[data-etat="bloque"]  .tete__signe { background: var(--terre-fonce); }
+.popup[data-etat="bloque"]  .tete__signe,
+.popup[data-etat="plafond"] .tete__signe { background: var(--terre-fonce); }
 /* La panne respire, elle ne clignote pas : un clignotement presse, une
    respiration attend. C'est une attente. */
 .popup[data-etat="panne"] .tete__signe {
@@ -169,6 +173,7 @@ body {
 .popup[data-etat="panne"]      .vue--panne,
 .popup[data-etat="courte"]     .vue--courte,
 .popup[data-etat="impossible"] .vue--impossible,
+.popup[data-etat="plafond"]    .vue--plafond,
 .popup[data-etat="absent"]     .vue--absent { display: flex; }
 
 /* Ce qui arrive se pose : le ressort, jamais un fondu seul. */

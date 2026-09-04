@@ -112,6 +112,28 @@ class Socle(unittest.TestCase):
             creees.append(self.base.poser("candidature", complete))
         return creees
 
+    def _file_vierge(self):
+        """La file du worker, vide, et rendue telle qu'elle etait a la fin.
+
+        Sur le socle et pas dans une seule classe : l'isolement, la cle
+        d'extension et le quota mettent tous les trois quelque chose en file,
+        et chacun doit repartir d'une file vide.
+        """
+        from cvgen.web.file import file as travail
+
+        avant = (list(travail.attente), travail.compteur, list(travail.historique))
+
+        def rendre():
+            with travail.verrou:
+                travail.attente, travail.compteur, travail.historique = (
+                    avant[0], avant[1], avant[2])
+            while not travail.jobs.empty():
+                travail.jobs.get_nowait()
+                travail.jobs.task_done()
+
+        self.addCleanup(rendre)
+        return travail
+
 
 class Acces(Socle):
     def test_sans_session_rien(self):
@@ -402,22 +424,6 @@ class Isolation(Socle):
 
         with self.assertRaises(HorsLocataire):
             self.espace.profil_json()
-
-    def _file_vierge(self):
-        from cvgen.web.file import file as travail
-
-        avant = (list(travail.attente), travail.compteur, list(travail.historique))
-
-        def rendre():
-            with travail.verrou:
-                travail.attente, travail.compteur, travail.historique = (
-                    avant[0], avant[1], avant[2])
-            while not travail.jobs.empty():
-                travail.jobs.get_nowait()
-                travail.jobs.task_done()
-
-        self.addCleanup(rendre)
-        return travail
 
 
 class Tableau(Socle):

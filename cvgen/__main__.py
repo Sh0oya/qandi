@@ -353,6 +353,10 @@ def cmd_doctor(args) -> int:
                                if config.supabase_cle_service
                                else "SUPABASE_SERVICE_KEY absente de .env")
         check("table des sessions", sessions_ok, sessions_detail)
+        # Le plafond se lit dans .env et s'applique en base : un zero ici
+        # refuserait tout le monde des la premiere generation.
+        check("plafond mensuel", config.generations_par_mois > 0,
+              f"{config.generations_par_mois} CV par mois")
         check("plan de travail", True, str(espace.sortie()))
 
         print("\n".join(lines))

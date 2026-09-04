@@ -10,7 +10,9 @@ corriger le code mais pour le rattraper.
 Ici, chaque client porte un utilisateur, et le magasin applique les memes regles
 que les vingt politiques de `001_socle.sql` :
 
-    select      ne rend que les lignes dont `utilisateur` est l'appelant
+    select      ne rend que les lignes dont `utilisateur` est l'appelant, et
+                que les COLONNES demandees (une colonne oubliee dans un
+                `select` n'arrive pas par magie, comme avec PostgREST)
     insert      refuse une ligne dont `utilisateur` n'est pas l'appelant
     update      ne touche que les lignes de l'appelant, et refuse de changer
                 leur proprietaire (le WITH CHECK du schema)
@@ -60,6 +62,18 @@ def _table_absente(nom: str) -> APIError:
     })
 
 
+def _fonction_absente(nom: str) -> APIError:
+    """PGRST202 : la fonction n'est pas dans le cache de schema — 005 n'est
+    pas appliquee. Le message nomme la fonction, comme le vrai PostgREST : c'est
+    sur ce nom que `app/quota.py` reconnait le cas."""
+    return APIError({
+        "code": "PGRST202",
+        "message": f"Could not find the function public.{nom} without parameters "
+                   "in the schema cache",
+        "hint": None, "details": None,
+    })
+
+
 def _maintenant() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
@@ -73,8 +87,12 @@ class FausseBase:
             "depot": [], "travail": [], "session": [],
         }
         self.objets: dict[str, bytes] = {}
+        # Les fonctions SQL que la base connait (005). Un test qui en retire
+        # une simule une migration non appliquee : l'appel rend PGRST202.
+        self.fonctions: set[str] = {"compter_generation"}
         # Pour verifier, dans un test, ce que la base a REELLEMENT vu passer.
         # Le troisieme element est l'appelant : un identifiant, ou "service".
+        # Un appel de fonction se journalise ("rpc", <nom>, appelant).
         self.requetes: list[tuple[str, str, str]] = []
         # UNE REQUETE A LA FOIS, comme Postgres verrouille une ligne pendant un
         # update. Sans ca, deux threads qui font le compare-and-set de la
@@ -108,12 +126,11 @@ class FauxClient:
     def table(self, nom: str) -> "FausseRequete":
         return FausseRequete(self._base, self._utilisateur, nom)
 
-    def rpc(self, nom: str, params=None):
-        # Crochet du chantier 2 (le quota). Volontairement pas implemente :
-        # un faux qui rendrait quelque chose ici sans qu'on l'ait decide
-        # cacherait exactement l'appel qu'on voudra compter.
-        raise NotImplementedError(
-            f"rpc({nom!r}) : le faux ne double pas encore les fonctions")
+    def rpc(self, nom: str, params=None) -> "FausseFonction":
+        """`client.rpc(nom, params).execute()`, comme supabase-py. Le faux ne
+        connait que les fonctions de `FausseBase.fonctions` ; les autres rendent
+        ce que PostgREST rend pour une fonction hors de son cache : PGRST202."""
+        return FausseFonction(self._base, self._utilisateur, nom, params or {})
 
 
 class FauxClientService(FauxClient):
@@ -162,13 +179,33 @@ class FausseRequete:
         self._ordre = None
         self._limite = None
         self._nie = False
+        self._colonnes: list[str] | None = None      # None : tout, comme « * »
 
     # ------------------------------------------------------------- les verbes
 
-    def select(self, *_colonnes, count=None):
+    def select(self, *colonnes, count=None):
         self._verbe = "select"
         self._compter = count
+        # LA PROJECTION EST APPLIQUEE, COMME POSTGREST. Le faux rendait la
+        # ligne entiere quelle que soit la liste demandee : une colonne oubliee
+        # dans `profile.COLONNES` arrivait quand meme, la suite restait verte,
+        # et en production `etat()` aurait lu zero pour tout le monde — le
+        # plafond n'aurait jamais refuse personne. « * » et les ressources
+        # imbriquees (« table(colonne) ») rendent tout, comme avant.
+        demandees = [c.strip() for c in ",".join(str(c) for c in colonnes).split(",")
+                     if c.strip()]
+        if not demandees or "*" in demandees or any("(" in c for c in demandees):
+            self._colonnes = None
+        else:
+            self._colonnes = demandees
         return self
+
+    def _projeter(self, ligne: dict) -> dict:
+        if self._colonnes is None:
+            return dict(ligne)
+        # Une colonne absente du dict vaut NULL, comme une colonne sans
+        # valeur en base : le faux n'applique pas les `default`.
+        return {c: ligne.get(c) for c in self._colonnes}
 
     def insert(self, charge):
         self._verbe = "insert"
@@ -308,7 +345,7 @@ class FausseRequete:
         total = len(lignes)
         if self._limite is not None:
             lignes = lignes[: self._limite]
-        return Reponse([dict(l) for l in lignes], count=total)
+        return Reponse([self._projeter(l) for l in lignes], count=total)
 
     def _faire_insert(self) -> Reponse:
         charges = self._charge if isinstance(self._charge, list) else [self._charge]
@@ -373,6 +410,47 @@ class FausseRequete:
                 gardees.append(ligne)
         self._base.tables[self._table] = gardees
         return Reponse(otees)
+
+
+# ----------------------------------------------------------------- fonctions
+
+
+class FausseFonction:
+    """Un appel `rpc(nom, params)`. Le seul double est `compter_generation`,
+    transcrit de `supabase/005_quota.sql` : `security invoker`, donc SOUS LE RLS
+    de l'appelant — la ligne touchee est celle dont `utilisateur` vaut
+    auth.uid(), et un client sans personne derriere (le service, en vrai un
+    JWT absent) n'en touche aucune et rend NULL."""
+
+    def __init__(self, base: FausseBase, utilisateur, nom: str, params: dict) -> None:
+        self._base = base
+        self._moi = utilisateur
+        self._nom = nom
+        self._params = params
+
+    def execute(self) -> Reponse:
+        self._base.requetes.append(
+            ("rpc", self._nom, "service" if self._moi is None else self._moi))
+        if self._nom not in self._base.fonctions:
+            raise _fonction_absente(self._nom)
+        methode = getattr(self, f"_faire_{self._nom}")
+        with self._base._verrou:
+            return methode()
+
+    def _faire_compter_generation(self) -> Reponse:
+        # Le mois est celui de `now() at time zone 'utc'` : le meme que
+        # `quota.mois_courant()`. Remise a 1 si le mois a change, +1 sinon.
+        mois = datetime.now(timezone.utc).strftime("%Y-%m-01")
+        for ligne in self._base.tables["profil"]:
+            if self._moi is None or ligne.get("utilisateur") != self._moi:
+                continue
+            if str(ligne.get("mois_compte") or "")[:10] == mois:
+                ligne["generations_du_mois"] = int(ligne.get("generations_du_mois") or 0) + 1
+            else:
+                ligne["generations_du_mois"] = 1
+            ligne["mois_compte"] = mois
+            return Reponse(ligne["generations_du_mois"])
+        return Reponse(None)                      # aucune ligne : NULL
 
 
 # ------------------------------------------------------------------ stockage

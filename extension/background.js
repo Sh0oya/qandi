@@ -143,6 +143,16 @@ async function envoyer(charge, port, cle) {
       const corps = await reponse.json();
       if (corps && corps.detail) motif = corps.detail;
     } catch (e) { /* pas de JSON, on garde le code */ }
+    // 402 : le plafond du mois. Ni « attends » (409, on rejouerait jusqu'a la
+    // fin du mois), ni « cle refusee » (401/403), ni « trop peu de texte » :
+    // la page n'y est pour rien, et la relire n'y changerait rien. La phrase
+    // du serveur porte le plafond et la date ou le compteur repart.
+    if (reponse.status === 402) {
+      const plafond = new Error(motif);
+      plafond.refuse = true;    // la charge est jetee, pas remise en file
+      plafond.plafond = true;
+      throw plafond;
+    }
     const erreur = new Error(motif);
     erreur.refuse = true;   // le serveur a parle : ne pas remettre en file
     throw erreur;
@@ -196,6 +206,14 @@ export async function capturer(charge, tabId) {
       badge("!", TEINTE.attente, tabId);
       return etat;
     }
+    if (erreur.plafond) {
+      // Un plafond est terre — le refus, la limite — pas moutarde : rien
+      // n'attend, et « KO » sur la vue « courte » enverrait relire la page.
+      const etat = { etat: "plafond", motif: erreur.message };
+      await dire(etat);
+      badge("MAX", TEINTE.refus, tabId);
+      return etat;
+    }
     if (erreur.refuse) {
       const etat = { etat: "courte", motif: erreur.message };
       await dire(etat);
@@ -240,6 +258,7 @@ export async function drainer() {
   if (!cle) return { envoyees: 0, restantes: index.length };
 
   let envoyees = 0;
+  let plafond = "";
   for (const id of index) {
     const { [id]: charge } = await chrome.storage.local.get(id);
     if (!charge) { await retirer(id); continue; }
@@ -251,6 +270,13 @@ export async function drainer() {
       await retirer(id);
       envoyees += 1;
     } catch (erreur) {
+      // Le plafond du mois : la charge est jetee comme un refus, mais PAS EN
+      // SILENCE. Une capture gardee (Qandi ferme), rejouee ici et refusee 402
+      // disparaissait sans un mot : le popup gardait son dernier etat et, si
+      // une autre charge du meme drainage etait passee, le badge disait « 1 »
+      // en avocat. Le chemin direct (capturer) montre la vue plafond ;
+      // celui-ci aussi, apres la boucle, et il l'emporte sur « envoyee ».
+      if (erreur.plafond) { plafond = erreur.message; await retirer(id); continue; }
       // Le serveur a refuse la charge : la reposter ne servirait qu'a boucler.
       if (erreur.refuse) { await retirer(id); continue; }
       break;   // toujours injoignable, on retentera au prochain reveil
@@ -263,7 +289,10 @@ export async function drainer() {
   // non vide au reveil n'etait drainee qu'une fois, puis plus jamais toute
   // seule : l'utilisateur devait rouvrir la fenetre et cliquer.
   else await planifierDrainage();
-  if (envoyees) {
+  if (plafond) {
+    await dire({ etat: "plafond", motif: plafond });
+    badge("MAX", TEINTE.refus);
+  } else if (envoyees) {
     await dire({ etat: "envoyee", reprise: envoyees });
     badge(String(envoyees), TEINTE.avance);
   }

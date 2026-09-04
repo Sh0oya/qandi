@@ -58,6 +58,7 @@ from cvgen.app import comptes as _comptes
 from cvgen.app import depot
 from cvgen.app import espace
 from cvgen.app import ingest
+from cvgen.app import quota
 from cvgen.app import tracking as suivi
 from cvgen.app import watch as veille
 from cvgen.settings import load_config
@@ -534,10 +535,16 @@ def reglages(request: Request, session: _comptes.Session = Depends(locataire)):
             cle = comptes.etat_cle(session)
         except Exception:                                    # noqa: BLE001
             cle = {"existe": False, "emise_le": "", "vue_le": ""}
+        # « Ce mois » dit aussi ce qui attend en file : ces travaux compteront
+        # quand ils seront rediges, et le chiffre seul aurait l'air faux. Les
+        # generations seulement : un depot de CV en file ne compte pas.
+        ce_mois = quota.etat(config.generations_par_mois)
+        ce_mois["en_file"] = file.instantane(session.utilisateur)["generations_en_file"]
         return page(request, "reglages.html", session, onglet="reglages",
                     cle_extension=cle,
                     extension={"dossier": "extension\\", "raccourci": "Ctrl+Shift+Y"},
                     jours_relance=JOURS_RELANCE,
+                    quota=ce_mois,
                     sessions_persistantes=comptes.persistant())
 
 
@@ -921,11 +928,32 @@ def generer(corps: Texte, session: _comptes.Session = Depends(locataire_ou_cle))
         manque = 200 - len(corps.texte.strip())
         raise HTTPException(status_code=422,
                             detail=f"il manque {manque} caractères sur les 200 nécessaires")
-    ident = file.ajouter({"texte": corps.texte, "url": corps.url,
-                          "titre": corps.titre or corps.url,
-                          "provenance": corps.provenance,
-                          "utilisateur": session.utilisateur})
-    return {"id": ident, "en_file": file.instantane(session.utilisateur)["en_file"]}
+    # Le contexte est pose ici aussi, pour la session du cookie comme pour
+    # celle que la cle d'extension emprunte : le plafond se lit sur le profil
+    # de la personne, sous son RLS.
+    with dedans(session):
+        _exiger_le_quota()
+        ident = file.ajouter({"texte": corps.texte, "url": corps.url,
+                              "titre": corps.titre or corps.url,
+                              "provenance": corps.provenance,
+                              "utilisateur": session.utilisateur})
+        return {"id": ident, "en_file": file.instantane(session.utilisateur)["en_file"]}
+
+
+def _exiger_le_quota() -> None:
+    """A appeler DANS le contexte, AVANT la mise en file.
+
+    402 ET RIEN D'AUTRE. 409 veut dire « attends » pour l'extension : elle
+    garde la capture et la rejoue toutes les trente secondes — jusqu'a la fin
+    du mois. 401 et 403 lui font dire « la cle n'est plus acceptee ». 402 est
+    le seul code qu'elle affiche tel quel, sans rejouer ni mentir. La phrase
+    vient de `quota.PlafondAtteint` : une seule formulation, ici et dans le
+    worker.
+    """
+    try:
+        quota.verifier(config.generations_par_mois)
+    except quota.PlafondAtteint as exc:
+        raise HTTPException(status_code=402, detail=str(exc)) from exc
 
 
 @app.post("/api/veille/lancer")
@@ -973,6 +1001,9 @@ def generer_offre(corps: Offre, session: _comptes.Session = Depends(locataire)):
         offre = veille.find(corps.id)
         if offre is None:
             raise HTTPException(status_code=404, detail="offre introuvable")
+        # Avant la relecture distante : un mois plein n'a pas a payer un
+        # aller-retour vers le site de l'offre pour apprendre qu'il est plein.
+        _exiger_le_quota()
         try:
             texte = veille.fetch_description(offre)
         except (veille.ScoutError, ValueError) as exc:

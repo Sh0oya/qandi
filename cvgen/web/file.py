@@ -105,6 +105,7 @@ class File:
             self.attente.append({
                 "id": ident,
                 "utilisateur": utilisateur,
+                "type": charge.get("type") or "generation",
                 "libelle": (charge.get("titre") or charge.get("url") or "offre")[:110],
             })
         self.jobs.put({**charge, "id": ident, "utilisateur": utilisateur})
@@ -116,6 +117,7 @@ class File:
             self.actif = {
                 "id": job["id"],
                 "utilisateur": job.get("utilisateur", ""),
+                "type": job.get("type") or "generation",
                 "libelle": (job.get("titre") or job.get("url") or "offre")[:110],
                 "etape": "démarrage",
                 "depuis": time.time(),
@@ -182,8 +184,13 @@ class File:
                        if h.get("utilisateur") == a_moi][-8:][::-1]
             for r in recents:
                 r.pop("utilisateur", None)
+            # Ce qui comptera au quota : les generations, pas les depots de
+            # CV. « 2 en file, qui compteront » sur un depot annoncerait un
+            # CV que personne ne redige.
+            miens = [*attente, *([actif] if actif else [])]
             return {
-                "en_file": len(attente) + (1 if actif else 0),
+                "en_file": len(miens),
+                "generations_en_file": sum(1 for a in miens if a.get("type") != "depot"),
                 "actif": actif,
                 "occupee": occupee_par_un_autre,
                 "attente": attente,

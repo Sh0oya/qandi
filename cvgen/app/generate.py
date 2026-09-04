@@ -13,6 +13,7 @@ from cvgen.adapters import vault as obsidian
 from cvgen.core.render import docx as render_docx
 from cvgen.core.render import pdf as render_pdf
 from cvgen.app import profile as sources
+from cvgen.app import quota
 from cvgen.settings import Config
 from cvgen.app import espace
 from cvgen.core.prompt import build_system_prompt, build_user_prompt
@@ -139,7 +140,19 @@ def generate(offer_text: str, offer_url: str, config: Config, log: Logger = prin
             "La page n'a probablement pas ete capturee entierement."
         )
 
-    profile = sources.load_profile()
+    # LA GARDE EST ICI PARCE QUE C'EST ICI QUE TOUT CONVERGE. Les routes de
+    # mise en file refusent en 402, mais la CLI (`python -m cvgen run`) appelle
+    # generate() directement, et un travail mis en file a 29/30 arrive au
+    # worker apres qu'un autre a pris la derniere place. Avant le premier appel
+    # modele, donc avant le premier centime.
+    #
+    # UNE LECTURE POUR LES DEUX. La ligne de profil porte le compteur ET le
+    # profil (et le corpus, lourd) : la relire pour le second coutait un
+    # select par CV. Lue une fois, sous le contexte de la personne.
+    ligne = sources.ligne()
+    quota.verifier(config.generations_par_mois, ligne)
+
+    profile = sources.profil_depuis(ligne)
     header = build_header(profile)
     if not header["name"]:
         raise PipelineError("le profil ne contient pas de nom, verifie profile/profile.json")
@@ -256,6 +269,11 @@ def generate(offer_text: str, offer_url: str, config: Config, log: Logger = prin
     # laisserait une trace sur disque sans jamais rejoindre le pipeline — c'est
     # exactement la coupure qui laissait 51 CV sans offre et 53 offres sans CV.
     _rattacher(result, report, pdf_path, offer_url)
+
+    # Le CV est produit : la candidature existe, le PDF est dans le bucket.
+    # C'est ce qui compte, et c'est maintenant qu'on le compte — avant Obsidian
+    # et le mail, qui ne sont pas des CV. `compter` ne leve jamais.
+    quota.compter(log)
 
     vault_note = ""
     if config.vault:

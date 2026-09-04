@@ -6,7 +6,7 @@
  * depuis ce document part avec lui. L'envoi est donc confie au service worker,
  * qui survit, et la fenetre se contente de lui passer l'ordre.
  *
- * Elle ne construit aucun etat en JavaScript : les huit vues sont dans
+ * Elle ne construit aucun etat en JavaScript : les neuf vues sont dans
  * popup.html et [data-etat] en montre une. Un etat qui n'existe que dans une
  * chaine de caracteres finit toujours par diverger de sa feuille de style.
  */
@@ -26,6 +26,7 @@ const TITRE = {
   courte:     "Trop peu de texte",
   impossible: "Rien à capturer",
   absent:     "Bienvenue",
+  plafond:    "Plafond du mois atteint",
 };
 
 function montrer(etat, note) {
@@ -208,6 +209,7 @@ function cabler() {
   $("[data-relire]").addEventListener("click", lire);
   $("[data-ouvrir]").addEventListener("click", ouvrirQandi);
   $("[data-ouvrir-2]").addEventListener("click", ouvrirQandi);
+  $("[data-ouvrir-3]").addEventListener("click", ouvrirQandi);
   $("[data-ouvrir-coller]").addEventListener("click", ouvrirQandi);
   $("[data-connecter]").addEventListener("click", () => {
     chrome.runtime.openOptionsPage();
@@ -241,6 +243,13 @@ function appliquer(etat) {
       $(".vue--panne .dit").textContent =
         "La capture n’a pas pu être gardée : la file locale est pleine.";
     }
+    return;
+  }
+  if (etat.etat === "plafond") {
+    // Le motif vient du serveur : il porte le plafond et la date ou le
+    // compteur repart. Pas de « Relire la page » ici — la page n'y est pour rien.
+    $("[data-plafond-dit]").textContent = etat.motif || "Le plafond du mois est atteint.";
+    montrer("plafond", "");
     return;
   }
   if (etat.etat === "absent") { montrer("absent", ""); return; }

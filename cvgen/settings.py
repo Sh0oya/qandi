@@ -47,6 +47,13 @@ class Config:
     oauth_token: str
     vault: str
 
+    # Le plafond mensuel de CV par compte. Le cout de Qandi est lineaire en
+    # usage : chaque generation est un appel modele paye, et un seul compte non
+    # plafonne annule la marge de quinze abonnes. 30 CV = 4 a 12 EUR de modele
+    # pour 19-29 EUR de prix. Un reglage, pas un secret : il a une valeur dans
+    # .env.example. Zero ou negatif ne veut rien dire ; `doctor` le signale.
+    generations_par_mois: int
+
     # --- Supabase : la base multi-locataire ---
     supabase_url: str
     # La cle ANONYME, celle que porte le navigateur. Elle n'ouvre rien toute
@@ -92,6 +99,7 @@ def load_config() -> Config:
         api_key=os.getenv("ANTHROPIC_API_KEY", "").strip(),
         oauth_token=os.getenv("CLAUDE_CODE_OAUTH_TOKEN", "").strip(),
         vault=os.getenv("OBSIDIAN_VAULT", "").strip().strip('"'),
+        generations_par_mois=_int("QANDI_GENERATIONS_PAR_MOIS", 30),
         supabase_url=os.getenv("SUPABASE_URL", "").strip().rstrip("/"),
         supabase_cle=os.getenv("SUPABASE_ANON_KEY", "").strip(),
         supabase_cle_service=os.getenv("SUPABASE_SERVICE_KEY", "").strip(),

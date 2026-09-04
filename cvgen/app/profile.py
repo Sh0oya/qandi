@@ -62,15 +62,19 @@ STRIPPED_SUBKEYS = {
 
 # Ce que l'application lit sur la ligne de profil. `contenu` porte le profil
 # structure, `corpus` les anciens documents, le reste l'identite affichable.
-COLONNES = ("nom, titre, localisation, courriel, telephone, liens, contenu, "
-            "garde_fous, cible, corpus, etape_bienvenue, bienvenue_finie_le, "
-            "visite_faite_le")
+COLONNES_SOCLE = ("nom, titre, localisation, courriel, telephone, liens, contenu, "
+                  "garde_fous, cible, corpus")
 
-# Les memes, quand 003_profil.sql n'a pas encore ete applique. On ne veut pas
-# qu'un ecran devienne blanc parce qu'une migration attend : il manquera la
-# reprise du parcours, pas le profil.
-COLONNES_SANS_003 = ("nom, titre, localisation, courriel, telephone, liens, "
-                     "contenu, garde_fous, cible, corpus")
+# Les colonnes venues par migration, PAR GROUPE : chaque groupe tombe si la base
+# ne le connait pas. On ne veut pas qu'un ecran devienne blanc parce qu'une
+# migration attend — le code a deja paye ce defaut une fois, avec 003. Il
+# manquera la reprise du parcours (003) ou le compteur du mois (002, lu par
+# `app/quota.py`, absence = zero), pas le profil.
+COLONNES_003 = ("etape_bienvenue", "bienvenue_finie_le", "visite_faite_le")
+COLONNES_QUOTA = ("generations_du_mois", "mois_compte")
+FACULTATIVES = (COLONNES_003, COLONNES_QUOTA)
+
+COLONNES = ", ".join((COLONNES_SOCLE, *COLONNES_003, *COLONNES_QUOTA))
 
 
 class SourceError(RuntimeError):
@@ -96,12 +100,21 @@ def ligne() -> dict:
         return base.table("profil").select(colonnes).eq(
             "utilisateur", moi).limit(1).execute().data
 
-    try:
-        lignes = lire(COLONNES)
-    except Exception as exc:                                   # noqa: BLE001
-        if "etape_bienvenue" not in str(exc) and "visite_faite" not in str(exc):
-            raise
-        lignes = lire(COLONNES_SANS_003)
+    # PostgREST nomme LA colonne qu'il ne connait pas (« column profil.x does
+    # not exist ») ; les colonnes d'une migration arrivent ensemble, donc on
+    # retire le groupe entier et on relit. La boucle est bornee par le nombre
+    # de groupes : chaque tour en retire un, ou remonte l'erreur.
+    groupes = list(FACULTATIVES)
+    while True:
+        try:
+            lignes = lire(", ".join((COLONNES_SOCLE, *(c for g in groupes for c in g))))
+            break
+        except Exception as exc:                               # noqa: BLE001
+            texte = str(exc)
+            fautif = next((g for g in groupes if any(c in texte for c in g)), None)
+            if fautif is None:
+                raise
+            groupes.remove(fautif)
     return dict(lignes[0]) if lignes else {}
 
 
@@ -127,8 +140,16 @@ def filtrer(brut: dict) -> dict:
     return filtre
 
 
-def load_profile() -> dict:
-    contenu = ligne().get("contenu") or {}
+def profil_depuis(donnees: dict) -> dict:
+    """Le profil filtre, a partir d'une ligne DEJA LUE.
+
+    `generate()` lisait la ligne pour le quota puis la relisait ici, deux
+    lignes plus bas : la meme ligne, sous le meme contexte, deux allers-retours
+    — et le second porte le corpus, jusqu'a 120 Ko. Recevoir la ligne retire
+    le select sans rien changer a la garantie : elle a ete lue sous le RLS de
+    la personne, par `ligne()`.
+    """
+    contenu = donnees.get("contenu") or {}
     if not contenu:
         raise SourceError(
             "ton profil est vide : depose ton CV depuis Réglages, ou reprends "
@@ -137,6 +158,10 @@ def load_profile() -> dict:
     if "profile" not in filtre:
         raise SourceError("le profil ne contient pas de bloc 'profile'")
     return filtre
+
+
+def load_profile() -> dict:
+    return profil_depuis(ligne())
 
 
 def profil_pret() -> bool:

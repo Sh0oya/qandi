@@ -20,6 +20,7 @@ function reinitialiser({ cle = "cle-de-test", port = 8765 } = {}) {
   espion.injections = [];
   espion.requetes = [];
   espion.badges = [];
+  espion.teintes = [];
   espion.alarmes = new Map();
   espion.onglets = [];
   espion.optionsOuvertes = 0;
@@ -66,7 +67,11 @@ globalThis.chrome = {
     onChanged: { addListener() {} },
   },
   action: {
-    setBadgeBackgroundColor() {},
+    // Un badge, c'est une teinte PUIS un texte : les deux listes vont de pair,
+    // et `teinteDe` retrouve la couleur d'un texte. La teinte est le sens
+    // (terre = refus, moutarde = il manque quelque chose) : un « MAX » en
+    // moutarde enverrait chercher ce qui manque.
+    setBadgeBackgroundColor(a) { espion.teintes.push(a.color); },
     setBadgeText(a) { if (a.text) espion.badges.push(a.text); },
   },
   alarms: {
@@ -98,6 +103,12 @@ globalThis.chrome = {
 };
 
 const { capturer, drainer, capturerVite } = await import("./background.js");
+
+const TERRE = "#94583F";
+
+function teinteDe(texte) {
+  return espion.teintes[espion.badges.indexOf(texte)];
+}
 
 const CHARGE = {
   url: "https://boards.greenhouse.io/x/jobs/1",
@@ -178,6 +189,44 @@ test("une charge refusee par le serveur n'est PAS remise en file", async () => {
   assert.equal(etat.etat, "courte");
   assert.equal(etat.motif, "il manque 40 caractères");
   assert.equal(espion.magasin.get("file"), undefined, "sinon elle boucle a l'infini");
+});
+
+test("un plafond atteint se dit comme tel, et la capture n'est pas remise en file", async () => {
+  reinitialiser();
+  const detail = "30 CV rédigés ce mois-ci : c’est le plafond de ton abonnement. "
+    + "Le compteur repart à zéro le 1er octobre.";
+  espion.reponse = { ok: false, statut: 402, corps: { detail } };
+  const etat = await capturer(CHARGE, 7);
+
+  // Ni « courte » (on enverrait relire la page), ni « absent » (la cle est
+  // bonne), ni une reprise toutes les 30 s (409) : un neuvieme etat.
+  assert.equal(etat.etat, "plafond");
+  assert.equal(etat.motif, detail, "la phrase du serveur, telle quelle");
+  assert.equal(espion.magasin.get("file"), undefined, "sinon elle boucle jusqu'a la fin du mois");
+  assert.ok(espion.badges.includes("MAX"));
+  assert.equal(teinteDe("MAX"), TERRE, "le plafond est terre, jamais moutarde");
+  assert.equal(espion.magasin.get("dernier").etat, "plafond");
+});
+
+test("drainer() dit le plafond au lieu de jeter la capture en silence", async () => {
+  reinitialiser();
+  espion.reponse = { reseau: true };
+  await capturer(CHARGE, 7);
+  assert.equal(espion.magasin.get("file").length, 1, "gardee : Qandi etait injoignable");
+
+  const detail = "30 CV rédigés ce mois-ci : c’est le plafond de ton abonnement. "
+    + "Le compteur repart à zéro le 1er octobre.";
+  espion.reponse = { ok: false, statut: 402, corps: { detail } };
+  const bilan = await drainer();
+
+  // Jetee (la rejouer toutes les 30 s jusqu'a la fin du mois ne servirait a
+  // rien), mais dite : le popup montre la vue plafond, pas son dernier etat.
+  assert.equal(bilan.envoyees, 0);
+  assert.equal(bilan.restantes, 0);
+  assert.equal(espion.alarmes.has("drainer"), false);
+  assert.equal(espion.magasin.get("dernier").etat, "plafond");
+  assert.equal(espion.magasin.get("dernier").motif, detail);
+  assert.equal(teinteDe("MAX"), TERRE);
 });
 
 test("la file pleine se dit, au lieu de perdre la capture en silence", async () => {
