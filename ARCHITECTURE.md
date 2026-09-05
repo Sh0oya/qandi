@@ -55,7 +55,7 @@ Elles ne se remplacent pas, et aucune ne suffit seule.
 
 | Couche | Dit quoi | Où | Ce qu'elle rattrape |
 |---|---|---|---|
-| la **session** | qui fait cette requête | `app/comptes.py` | un inconnu, une session sortie, un cookie volé après déconnexion |
+| la **session** | qui fait cette requête | `app/comptes.py`, table `session` (004) | un inconnu, une session sortie, un cookie volé après déconnexion |
 | le **contexte** | au nom de qui ce code lit | `app/espace.py` | un chemin ou une requête écrits sans savoir de qui on parle : **ça lève**, il n'y a pas de valeur par défaut |
 | le **RLS** | ce qui est permis | `supabase/001_socle.sql` | un filtre oublié dans une route, une clé devinée, un identifiant d'autrui |
 
@@ -63,7 +63,9 @@ Trois conséquences qui gouvernent le code :
 
 1. **Le serveur crée un client par session, porteur du JWT de la personne.** La clé de
    service porte `BYPASSRLS` et `FORCE ROW LEVEL SECURITY` ne l'arrête pas : elle ne
-   sert qu'à la liste explicite écrite dans `adapters/base.py`.
+   sert qu'à la liste explicite écrite dans `adapters/base.py` — quatre usages : la
+   clé d'extension, la reprise, la suppression de compte, la table des sessions
+   (qu'on cherche à partir d'un cookie sans JWT).
 2. **Le worker aussi.** Il emprunte la session de la personne plutôt que la clé de
    service — parce qu'il appelle `applications.load()` pour rapprocher une génération
    d'une offre par son URL, et que sous `BYPASSRLS` ce `load()` rendrait les
