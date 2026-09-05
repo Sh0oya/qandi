@@ -53,6 +53,12 @@ https://myaccount.google.com/apppasswords
 
 Sans lui, tout fonctionne, les PDF atterrissent juste dans `out/` sans partir par mail.
 
+Le destinataire n'est pas un réglage : chaque CV part **au courriel du profil de la
+personne** qui l'a demandé, jamais à une adresse du `.env`. `MAIL_TO` n'existe plus — il
+envoyait le CV de chaque compte à la même boîte, celle de l'exploitant. Et
+`OBSIDIAN_VAULT` reste **vide en production** : la note contient le CV en clair, dans le
+vault de l'exploitant, hors de portée de la suppression de compte.
+
 ### 3. Alimenter les sources
 
 `profile/profile.json` contient déjà ton profil. Tes anciens CV sont dans
@@ -95,6 +101,12 @@ Les sessions vivent dans la table `session` (`004_sessions.sql`), lue avec la
 clé de service : sans `SUPABASE_SERVICE_KEY`, ou sans cette migration, elles
 retombent en mémoire et **un redémarrage du serveur déconnecte tout le monde**.
 Le serveur le dit au démarrage, `python -m cvgen doctor` aussi.
+
+Un compte se supprime depuis Réglages, mot de passe retapé : le bucket est vidé
+sous le RLS de la personne, le compte part par `auth.admin.delete_user` (les
+cascades effacent les six tables, sessions comprises), puis `donnees/<uid>/`.
+Ce qui reste hors de portée : les CV déjà envoyés par courriel, et la clé copiée
+dans les options de l'extension Chrome, à retirer soi-même.
 
 Le tableau de bord tient en quatre onglets : **Accueil**, **Trouver**, **Suivre**,
 **Réglages**. Thème clair et sombre, au choix.
@@ -241,7 +253,7 @@ Options utiles : `--no-mail`, `--verbose`.
 
 ## Ce que tu reçois
 
-Un mail par offre, objet `[CV] Entreprise - Poste - match 72/100`. Dans le corps :
+Un mail par offre, au courriel de ton profil, objet `[CV] Entreprise - Poste - match 72/100`. Dans le corps :
 l'entreprise et l'intitulé exact, le score et ce qui coûte des points, l'angle retenu,
 les mots-clés de l'offre effectivement repris dans le CV, ce que l'offre demande et que
 tu n'as pas, l'adresse de candidature, la lettre. Le PDF en pièce jointe.

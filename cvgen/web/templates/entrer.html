@@ -95,7 +95,7 @@
               Ton profil, tes offres et tes CV restent à toi&nbsp;: aucun autre compte
               ne peut les lire, et ce n’est pas une promesse — c’est la base qui refuse.
             {% else %}
-              Tes candidatures t’attendent là où tu les as laissées.
+              {{ mot or "Tes candidatures t’attendent là où tu les as laissées." }}
             {% endif %}
           </p>
         </div>

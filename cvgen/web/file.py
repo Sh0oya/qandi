@@ -41,6 +41,7 @@ import queue
 import sys
 import threading
 import time
+from collections import deque
 from datetime import datetime
 
 from cvgen.app import espace
@@ -83,6 +84,15 @@ class File:
         # demarrage par `demarrer_le_worker` ; sans lui, le worker ne peut rien
         # ecrire et le dit plutot que d'echouer en silence.
         self.comptes = None
+        # LES COMPTES SUPPRIMES, EN PIERRE TOMBALE. `oublier()` purge ce que la
+        # file tient pour un locataire, mais ne peut rien retirer de la Queue :
+        # un travail deja pousse en ressortira apres la purge, `_client_de`
+        # levera « session expiree », et `_noter` reinscrirait dans l'historique
+        # le titre de l'offre d'une personne qui n'existe plus. D'ou cette
+        # liste, consultee avant d'executer, avant de noter, avant d'accepter.
+        # Bornee a cent, les plus anciens sortent : une suppression par mois
+        # pendant huit ans avant qu'un identifiant ne soit oublie deux fois.
+        self.oublies: deque[str] = deque(maxlen=100)
 
     def brancher(self, comptes) -> None:
         self.comptes = comptes
@@ -100,6 +110,8 @@ class File:
         """
         utilisateur = espace.valide(str(charge.get("utilisateur") or ""))
         with self.verrou:
+            if utilisateur in self.oublies:
+                raise ValueError("ce compte est supprimé, rien ne peut plus être mis en file")
             self.compteur += 1
             ident = self.compteur
             self.attente.append({
@@ -140,8 +152,13 @@ class File:
 
     def _noter(self, entree: dict, utilisateur: str = "") -> None:
         with self.verrou:
-            entree["quand"] = datetime.now().strftime("%H:%M")
             entree["utilisateur"] = utilisateur or entree.get("utilisateur", "")
+            # Un compte supprime pendant que son travail tournait : l'echec
+            # (ou le succes) ne se note pas, sinon l'historique porterait le
+            # titre de son offre apres que `oublier` l'a purge.
+            if entree["utilisateur"] in self.oublies:
+                return
+            entree["quand"] = datetime.now().strftime("%H:%M")
             self.historique.append(entree)
             # L'historique est global mais borne PAR LOCATAIRE : trente entrees
             # au total, c'etait trente pour tout le monde — le onzieme locataire
@@ -229,6 +246,13 @@ class File:
     def _executer(self, job: dict, config) -> None:
         libelle = job.get("titre") or job.get("url") or "offre"
         utilisateur = str(job.get("utilisateur") or "")
+        # UN TRAVAIL D'UN COMPTE SUPPRIME NE S'EXECUTE PAS, ET NE LAISSE RIEN.
+        # Ni `_demarrer` (il s'afficherait « en cours » a personne), ni
+        # `_noter` : `generate` ecrirait le PDF dans `donnees/<uid>/` — que la
+        # suppression vient d'effacer — avant d'echouer sur la cle etrangere.
+        if utilisateur in self.oublies:
+            dire(f"  job {job.get('id', '?')} | ignore : compte supprime")
+            return
         dire(f"\n[{datetime.now():%H:%M:%S}] job {job['id']} : {libelle[:90]}")
         self._demarrer(job)
 
@@ -320,8 +344,8 @@ class File:
         finally:
             self._finir()
 
-    def _occupee_pour(self, utilisateur: str) -> bool:
-        """Ce locataire a-t-il deja quelque chose en cours ?
+    def occupee_pour(self, utilisateur: str) -> bool:
+        """Ce locataire a-t-il deja quelque chose en cours — actif OU en attente ?
 
         LA QUESTION A CHANGE. Elle etait « la file est-elle occupee », toutes
         personnes confondues : le deuxieme locataire se voyait refuser un depot
@@ -333,6 +357,62 @@ class File:
             if self.actif and self.actif.get("utilisateur") == utilisateur:
                 return True
             return any(a.get("utilisateur") == utilisateur for a in self.attente)
+
+    def oublier(self, utilisateur: str) -> None:
+        """Le compte est supprime : plus rien a lui, plus rien pour lui.
+
+        Sous le verrou, d'un seul geste : l'attente, l'historique et l'etat de
+        veille de ce locataire partent, et son identifiant entre dans
+        `oublies`. La Queue, elle, n'est pas touchee — un travail deja pousse
+        en ressort et `_executer` le saute (voir `oublies` dans `__init__`).
+        """
+        utilisateur = espace.valide(utilisateur)
+        with self.verrou:
+            self.attente = [a for a in self.attente if a.get("utilisateur") != utilisateur]
+            self.historique = [h for h in self.historique
+                               if h.get("utilisateur") != utilisateur]
+            self.veilles.pop(utilisateur, None)
+            if utilisateur not in self.oublies:
+                self.oublies.append(utilisateur)
+
+    def condamner(self, utilisateur: str) -> bool:
+        """Pose la pierre tombale SI rien ne tourne ni n'attend pour ce compte,
+        d'un seul geste sous le verrou. Rend False, et ne pose rien, sinon.
+
+        UN CONTROLE PUIS UNE PIERRE TOMBALE, C'EST UNE FENETRE. La suppression
+        verifiait « rien ne tourne » a son etape 0 puis posait la pierre
+        tombale a son etape 3, avec le mot de passe et le bucket entre les
+        deux — des secondes de reseau. Un travail injecte par la cle
+        d'extension pendant ces secondes entrait (`ajouter` ne refusait rien
+        encore), le worker le depilait (`_executer` ne sautait rien encore),
+        `client_vivant` rendait un client (le compte existait encore), et
+        `generate` ecrivait un CV complet dans `donnees/<uid>/` APRES le
+        rmtree. Ici, la lecture de `actif`/`attente` et l'entree dans
+        `oublies` se font sous le meme verrou que `ajouter` et `_demarrer` :
+        rien ne peut se glisser entre les deux, et des cet instant `ajouter`
+        refuse et `_executer` saute. `gracier` defait le geste si la
+        suppression echoue avant `delete_user`.
+        """
+        utilisateur = espace.valide(utilisateur)
+        with self.verrou:
+            if self.actif and self.actif.get("utilisateur") == utilisateur:
+                return False
+            if any(a.get("utilisateur") == utilisateur for a in self.attente):
+                return False
+            if (self.veilles.get(utilisateur) or VEILLE_AU_REPOS)["tourne"]:
+                return False
+            if utilisateur not in self.oublies:
+                self.oublies.append(utilisateur)
+            return True
+
+    def gracier(self, utilisateur: str) -> None:
+        """Retire la pierre tombale : la suppression a echoue avant que le
+        compte ne parte, la personne est toujours la et doit pouvoir
+        travailler. Sans effet si elle n'etait pas posee."""
+        utilisateur = espace.valide(utilisateur)
+        with self.verrou:
+            if utilisateur in self.oublies:
+                self.oublies.remove(utilisateur)
 
     def deposer(self, texte: str, nom: str, utilisateur: str) -> tuple[bool, str]:
         """Met un CV en file. Sans condition.
@@ -348,8 +428,11 @@ class File:
         arrive. Refuser d'y entrer ne serialisait rien de plus, ca empechait
         seulement de faire la queue.
         """
-        ident = self.ajouter({"type": "depot", "texte": texte, "titre": nom,
-                              "url": "", "utilisateur": utilisateur})
+        try:
+            ident = self.ajouter({"type": "depot", "texte": texte, "titre": nom,
+                                  "url": "", "utilisateur": utilisateur})
+        except ValueError as exc:                  # compte supprime entre-temps
+            return False, str(exc)
         return True, f"CV en file (n° {ident})"
 
     # ------------------------------------------------------------ la veille
@@ -393,7 +476,7 @@ class File:
         with self.verrou:
             if self.veille_de(utilisateur)["tourne"]:
                 return False, "une passe tourne déjà"
-        if self._occupee_pour(utilisateur):
+        if self.occupee_pour(utilisateur):
             message = "un CV est en cours, relance l’évaluation après"
             self._poser_veille(utilisateur,
                                {"tourne": False, "trouvees": 0, "ligne": message})

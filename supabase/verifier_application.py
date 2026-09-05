@@ -10,6 +10,16 @@ si un ecran affiche un etat garde en memoire.
 
 Il cree un locataire jetable, entre dans l'application avec, regarde ce qu'il
 voit, et l'efface. Rien n'est ecrit dans les donnees de personne.
+
+CE QU'IL PROUVE EN PLUS DEPUIS 004 ET LA SUPPRESSION DE COMPTE. Apres
+`POST /entrer`, la cle de service voit UNE ligne `session` pour l'uid ; apres
+`POST /sortir`, zero — c'est la preuve que 004 est appliquee et que la
+revocation est immediate. Et le nettoyage n'est plus un `delete_user` a la
+main : il depose un objet sous `<uid>/`, passe par `POST /api/compte/supprimer`
+comme le ferait la page Reglages, puis verifie avec la cle de service que le
+bucket est vide, que GoTrue ne connait plus l'uid et que `donnees/<uid>/` a
+disparu. `delete_user` + `rmtree` restent en dernier recours si la route
+echoue, pour ne jamais laisser un compte jetable derriere soi.
 """
 from __future__ import annotations
 
@@ -114,6 +124,13 @@ def main() -> int:
         biscuits = [c.name for c in vu.pot]
         verifier("un cookie de session est pose", "qandi_session" in biscuits, str(biscuits))
 
+        # LA TABLE DES SESSIONS, VUE PAR LA CLE DE SERVICE. Une ligne, pas
+        # zero (004 absente : le serveur tourne en memoire) et pas deux.
+        lignes = service.table("session").select("empreinte").eq(
+            "utilisateur", intrus).execute().data
+        verifier("une ligne `session` existe pour lui (004 appliquee)",
+                 len(lignes) == 1, f"{len(lignes)} ligne(s)")
+
         code, corps = vu.demander("/api/etat")
         verifier("/api/etat repond une fois connecte", code == 200, f"{code}")
         comptes = json.loads(corps)["comptes"] if code == 200 else {}
@@ -191,25 +208,113 @@ def main() -> int:
         verifier("une ligne de profil existe", len(sien) == 1,
                  "c'est ce que 001_socle.sql confie au serveur faute de trigger")
 
-        print("\n  " + ("DES FUITES ONT ETE TROUVEES" if echecs
-                        else "Aucune fuite. L'application isole ce que la base isole."))
-        return 1 if echecs else 0
+        print("\n  La sortie revoque la session, partout :")
+        code, _ = vu.demander("/sortir", donnees={})
+        verifier("/sortir repond", code == 303, f"{code}")
+        lignes = service.table("session").select("empreinte").eq(
+            "utilisateur", intrus).execute().data
+        verifier("zero ligne `session` apres la sortie", len(lignes) == 0,
+                 f"{len(lignes)} ligne(s)")
+        code, _ = vu.demander("/api/etat")
+        verifier("et le cookie ne vaut plus rien", code == 401, f"{code}")
 
     finally:
         if intrus:
-            service.auth.admin.delete_user(intrus)
-            # LE COMPTE PART, SON ESPACE DISQUE AUSSI. Les cascades de la base
-            # effacent les lignes ; elles ne savent rien de `donnees/<uid>/`.
-            # Sans ce geste, chaque passage de ce script laissait un repertoire
-            # derriere lui — et c'est exactement le trou que la suppression de
-            # compte devra fermer pour de vrai, sur des donnees qui comptent.
-            import shutil
+            try:
+                efface = _supprimer_par_l_application(racine, service, intrus, courriel,
+                                                      motdepasse, verifier)
+            except Exception as exc:                            # noqa: BLE001 — le repli suit
+                efface = False
+                print(f"    !!   la route de suppression a leve : {type(exc).__name__} {exc}")
+            if not efface:
+                # DERNIER RECOURS. La route a echoue (serveur arrete, 004 ou
+                # 005 absente, mot de passe refuse) : on ne laisse pas un
+                # compte jetable derriere soi, ni son repertoire — c'etait
+                # exactement le trou que la suppression de compte a ferme.
+                import shutil
 
-            from cvgen.app import espace
+                from cvgen.app import espace
 
-            shutil.rmtree(espace.racine(intrus), ignore_errors=True)
-            print(f"\n  locataire jetable efface : {intrus[:8]}… (base et disque)")
+                service.auth.admin.delete_user(intrus)
+                shutil.rmtree(espace.racine(intrus), ignore_errors=True)
+                print(f"\n  locataire jetable efface EN DERNIER RECOURS : {intrus[:8]}… "
+                      "(delete_user + rmtree, la route n'a pas repondu)")
         base.fermer(service)
+
+    # LE BILAN VIENT APRES LE NETTOYAGE, PARCE QUE LE NETTOYAGE EST UN TEST.
+    # Il etait dans le `try` : `return 1 if echecs else 0` etait evalue AVANT
+    # que `_supprimer_par_l_application` n'incremente `echecs`, et le script
+    # affichait des « !! » en sortant avec le code 0.
+    print("\n  " + ("DES FUITES ONT ETE TROUVEES" if echecs
+                    else "Aucune fuite. L'application isole ce que la base isole."))
+    return 1 if echecs else 0
+
+
+def _supprimer_par_l_application(racine: str, service, intrus: str, courriel: str,
+                                 motdepasse: str, verifier) -> bool:
+    """Le nettoyage EST le test de la suppression de compte.
+
+    Un objet est depose sous `<uid>/` avec la cle de service (le bucket doit
+    avoir quelque chose a vider), puis la route fait ce que la page Reglages
+    ferait : mot de passe retape, `Sec-Fetch-Site: same-origin`. Ensuite, la
+    cle de service verifie ce que la route affirme — c'est elle qui voit tout,
+    donc elle seule peut dire « il ne reste rien ».
+    """
+    from cvgen.app import espace
+
+    print("\n  Il supprime son compte, par la route :")
+    cle = f"{intrus}/essai-suppression.pdf"
+    try:
+        service.storage.from_("documents").upload(
+            cle, b"%PDF-1.4 essai", {"content-type": "application/pdf", "upsert": "true"})
+        depose = True
+    except Exception as exc:                                    # noqa: BLE001
+        depose = False
+        verifier("un objet est depose sous <uid>/", False, f"{type(exc).__name__} : {exc}")
+    if depose:
+        noms = [e.get("name") for e in service.storage.from_("documents").list(f"{intrus}/")]
+        verifier("la liste rend des noms RELATIFS au prefixe",
+                 noms == ["essai-suppression.pdf"], str(noms))
+
+    vu = Navigateur(racine)
+    code, _ = vu.demander("/entrer", donnees={"courriel": courriel, "motdepasse": motdepasse})
+    if code != 303:
+        verifier("il rentre pour supprimer", False, f"{code}")
+        return False
+    code, corps = vu.demander("/api/compte/supprimer", json_corps={"motdepasse": "faux"},
+                              entetes={"Sec-Fetch-Site": "same-origin"})
+    verifier("un mot de passe faux est refuse, 403", code == 403, f"{code} {corps[:80]}")
+    code, corps = vu.demander("/api/compte/supprimer", json_corps={"motdepasse": motdepasse})
+    verifier("sans Sec-Fetch-Site, refuse, 403", code == 403, f"{code} {corps[:80]}")
+    code, corps = vu.demander("/api/compte/supprimer", json_corps={"motdepasse": motdepasse},
+                              entetes={"Sec-Fetch-Site": "same-origin"})
+    # Le corps se PARSE, il ne se cherche pas : JSONResponse serialise compact
+    # (`{"supprime":true,...}`, sans espace), et une sous-chaine avec l'espace
+    # disait « !! » sur une suppression qui avait reussi.
+    try:
+        bilan = json.loads(corps) if code == 200 else {}
+    except ValueError:
+        bilan = {}
+    verifier("la suppression aboutit", code == 200 and bilan.get("supprime") is True,
+             f"{code} {corps[:120]}")
+    if code != 200:
+        return False
+    verifier("le disque est parti selon la route", bilan.get("disque") is True, corps[:120])
+
+    reste = service.storage.from_("documents").list(f"{intrus}/", {"limit": 1})
+    verifier("la cle de service ne voit plus rien sous <uid>/", reste == [], str(reste)[:80])
+    try:
+        service.auth.admin.get_user_by_id(intrus)
+        verifier("GoTrue ne connait plus l'uid", False, "get_user_by_id a repondu")
+    except Exception as exc:                                    # noqa: BLE001 — c'est le succes
+        verifier("GoTrue ne connait plus l'uid", True, type(exc).__name__)
+    lignes = service.table("session").select("empreinte").eq("utilisateur", intrus).execute().data
+    verifier("zero ligne `session` (cascade 004)", len(lignes) == 0, f"{len(lignes)}")
+    verifier("donnees/<uid>/ n'existe plus", not espace.racine(intrus).exists())
+    code, _ = vu.demander("/api/etat")
+    verifier("le cookie de la session supprimee ne vaut plus rien", code == 401, f"{code}")
+    print(f"\n  locataire jetable efface par la route : {intrus[:8]}…")
+    return True
 
 
 def _fuite(page: str, service) -> bool:

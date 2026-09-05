@@ -2,7 +2,9 @@
 
 CE QUI EST DOUBLE ET CE QUI NE L'EST PAS. Seuls les points qui parlent
 reellement au reseau sont remplaces : `inscrire`, `entrer`, `_rafraichir` (le
-seul appel a Supabase du renouvellement), `client` et `resoudre_cle`. Tout le
+seul appel a Supabase du renouvellement), `client`, `resoudre_cle`,
+`mot_de_passe_ok` (un `sign_in_with_password` en vrai) et `_service` (le
+client de service, pour `effacer_compte` — qui reste le vrai code). Tout le
 reste — le magasin de sessions et son compare-and-set, la relecture de la ligne
 a chaque requete, la reservation du renouvellement, l'adoption d'un jeton
 renouvele ailleurs, l'inactivite, la fermeture, la purge — est le vrai code de
@@ -94,6 +96,25 @@ class FauxComptes(Comptes):
             if session._client is None:
                 session._client = self.faux.client(session.utilisateur)
             return session._client
+
+    # ------------------------------------------------------- la suppression
+
+    def mot_de_passe_ok(self, session: Session, motdepasse: str) -> bool:
+        """Ce que Supabase repondrait a `sign_in_with_password` : le courriel
+        vient de la SESSION, comme dans le vrai code."""
+        connu = self._identites.get(session.courriel)
+        return bool(connu and motdepasse and connu[1] == motdepasse)
+
+    def _service(self):
+        return self.faux.service()
+
+    def effacer_compte(self, utilisateur: str) -> None:
+        """Le vrai `effacer_compte` (validation, `delete_user`, fermeture), puis
+        l'identite disparait : GoTrue ne connait plus ce compte."""
+        super().effacer_compte(utilisateur)
+        for courriel, (uid, _) in list(self._identites.items()):
+            if uid == utilisateur:
+                del self._identites[courriel]
 
     def resoudre_cle(self, cle: str) -> str | None:
         """Le seul endroit qui lit avec la cle de service : ici, la base entiere."""

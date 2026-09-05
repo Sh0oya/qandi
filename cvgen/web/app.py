@@ -42,7 +42,7 @@ from datetime import datetime
 from pathlib import Path
 
 from fastapi import (Cookie, Depends, FastAPI, File, Form, Header, HTTPException,
-                     Request, Response, UploadFile)
+                     Query, Request, Response, UploadFile)
 from fastapi.responses import (HTMLResponse, JSONResponse, RedirectResponse)
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -54,6 +54,7 @@ from cvgen.app import applications as apps
 # Le collision se voyait a l'execution — « 'function' object has no
 # attribute 'etat' » — et pas une seconde plus tot.
 from cvgen.app import bienvenue as parcours
+from cvgen.app import compte
 from cvgen.app import comptes as _comptes
 from cvgen.app import depot
 from cvgen.app import espace
@@ -288,11 +289,18 @@ def _poser_session(reponse: Response, session: _comptes.Session) -> None:
 
 
 @app.get("/entrer", response_class=HTMLResponse)
-def page_entrer(request: Request, biscuit: str | None = Cookie(default=None, alias=COOKIE)):
+def page_entrer(request: Request, parti: str = Query(default=""),
+                biscuit: str | None = Cookie(default=None, alias=COOKIE)):
     if comptes.reprendre(biscuit) is not None:
         return RedirectResponse(url="/suivre", status_code=303)
+    # `parti=1` : la personne vient de supprimer son compte. Le mot remplace
+    # celui du bandeau — « tes candidatures t'attendent » serait faux — et il
+    # reste neutre : ce n'est pas un refus, c'est un au revoir. Lu en TEXTE,
+    # pas en entier : c'est la porte d'entree, et un lien tronque ou retape
+    # (`parti=x`) rendait un 422 JSON de validation a la place de la page.
+    mot = "Ton compte est supprimé, et tout ce qu’il portait avec lui." if parti == "1" else ""
     return gabarits.TemplateResponse(request, "entrer.html",
-                                     {"mode": "entrer", "souci": ""})
+                                     {"mode": "entrer", "souci": "", "mot": mot})
 
 
 @app.post("/entrer")
@@ -365,11 +373,58 @@ def faire_creer(request: Request,
 def sortir(biscuit: str | None = Cookie(default=None, alias=COOKIE)):
     comptes.sortir(biscuit)
     reponse = RedirectResponse(url="/entrer", status_code=303)
-    # Le cookie est efface AVEC LES MEMES ATTRIBUTS qu'a la pose. Un `delete`
-    # sans `path` ni `samesite` laisse le navigateur garder l'original : la
-    # deconnexion parait fonctionner et ne fait rien.
+    _retirer_session(reponse)
+    return reponse
+
+
+def _retirer_session(reponse: Response) -> None:
+    """Efface le cookie AVEC LES MEMES ATTRIBUTS qu'a la pose. Un `delete`
+    sans `path` ni `samesite` laisse le navigateur garder l'original : la
+    deconnexion parait fonctionner et ne fait rien."""
     reponse.delete_cookie(COOKIE, path="/", httponly=True, samesite="lax",
                           secure=config.https)
+
+
+class MotDePasse(BaseModel):
+    motdepasse: str = ""
+
+
+@app.post("/api/compte/supprimer")
+def supprimer_compte(corps: MotDePasse, session: _comptes.Session = Depends(locataire),
+                     site: str | None = Header(default=None, alias="Sec-Fetch-Site")):
+    """Supprime le compte de la session, et tout ce qu'il porte.
+
+    PAS DE `with dedans(session)` ICI, ET C'EST VOULU. La sequence vit dans
+    `app/compte.py` ; elle vide le bucket avec `comptes.client(session)`, qui
+    suffit, et elle efface `donnees/<uid>/` avec un uid explicite. Un contexte
+    pose autour recreerait l'arborescence a son entree et ferait de
+    `racine()` sans argument un chemin valide — celui qu'on est en train de
+    supprimer.
+
+    LA MEME GARDE QUE LA CLE D'EXTENSION : Sec-Fetch-Site « same-origin »,
+    parce qu'un cookie ignore le port et qu'une page servie par un autre outil
+    local pourrait poster ici avec le cookie attache. Et le mot de passe,
+    retape : le corps ne porte que lui, jamais un identifiant.
+
+    Les codes : 409 quand un travail tourne (route navigateur, pas
+    l'extension : ici 409 veut bien dire « attends »), 403 sur le mot de
+    passe, 500 quand le stockage ne se vide pas ou que le compte reste.
+    """
+    if site != "same-origin":
+        raise HTTPException(status_code=403,
+                            detail="la suppression ne se demande que depuis Qandi")
+    try:
+        bilan = compte.supprimer(session, comptes, file, corps.motdepasse, config)
+    except compte.Occupe as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except compte.MotDePasseFaux as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except compte.StockageNonVide as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+    except compte.SuppressionEchouee as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+    reponse = JSONResponse(bilan)
+    _retirer_session(reponse)
     return reponse
 
 
@@ -933,11 +988,20 @@ def generer(corps: Texte, session: _comptes.Session = Depends(locataire_ou_cle))
     # de la personne, sous son RLS.
     with dedans(session):
         _exiger_le_quota()
-        ident = file.ajouter({"texte": corps.texte, "url": corps.url,
-                              "titre": corps.titre or corps.url,
-                              "provenance": corps.provenance,
-                              "utilisateur": session.utilisateur})
+        ident = _mettre_en_file({"texte": corps.texte, "url": corps.url,
+                                 "titre": corps.titre or corps.url,
+                                 "provenance": corps.provenance,
+                                 "utilisateur": session.utilisateur})
         return {"id": ident, "en_file": file.instantane(session.utilisateur)["en_file"]}
+
+
+def _mettre_en_file(charge: dict) -> int:
+    """`file.ajouter`, et le seul refus qu'elle connaisse : un compte en cours
+    de suppression. 409, comme tout ce qui dit « pas maintenant »."""
+    try:
+        return file.ajouter(charge)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
 def _exiger_le_quota() -> None:
@@ -1012,9 +1076,9 @@ def generer_offre(corps: Offre, session: _comptes.Session = Depends(locataire)):
             raise HTTPException(status_code=422,
                                 detail="la description lue est trop courte, ouvre l’offre "
                                        "et colle son texte")
-        ident = file.ajouter({"texte": texte, "url": offre.url,
-                              "titre": f"{offre.company} — {offre.title}",
-                              "utilisateur": session.utilisateur})
+        ident = _mettre_en_file({"texte": texte, "url": offre.url,
+                                 "titre": f"{offre.company} — {offre.title}",
+                                 "utilisateur": session.utilisateur})
         return {"id": ident, "en_file": file.instantane(session.utilisateur)["en_file"]}
 
 

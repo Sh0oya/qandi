@@ -289,15 +289,25 @@ def generate(offer_text: str, offer_url: str, config: Config, log: Logger = prin
             # Le vault ne doit jamais faire echouer une generation reussie.
             log(f"Obsidian ignore : {exc}")
 
+    # LE DESTINATAIRE EST LA PERSONNE, JAMAIS UNE ADRESSE DU .env. Chaque CV
+    # partait a MAIL_TO, l'adresse globale du serveur : des le deuxieme
+    # compte, le CV de l'un arrivait dans la boite de l'exploitant — une fuite
+    # entre locataires, et une copie qu'aucune suppression de compte ne
+    # rattrape. Le courriel vient de la ligne de profil deja lue, sous le
+    # contexte de la personne ; s'il manque, rien ne part, et on le dit.
     mail_status = "desactive"
     if config.mail_enabled:
-        if not config.mail_ready:
-            mail_status = "non configure (SMTP_USER / SMTP_APP_PASSWORD / MAIL_TO)"
+        destinataire = str(ligne.get("courriel") or "").strip()
+        if not destinataire:
+            mail_status = "sans destinataire : aucun courriel sur le profil"
+            log(f"mail {mail_status}")
+        elif not config.mail_ready:
+            mail_status = "non configure (SMTP_USER / SMTP_APP_PASSWORD)"
             log(f"mail {mail_status}")
         else:
             try:
-                mailer.send(config, result, pdf_path, report, offer_url)
-                mail_status = f"envoye a {config.mail_to}"
+                mailer.send(config, destinataire, result, pdf_path, report, offer_url)
+                mail_status = f"envoye a {destinataire}"
                 log(f"mail {mail_status}")
             except mailer.MailError as exc:
                 mail_status = f"echec : {str(exc).splitlines()[0]}"

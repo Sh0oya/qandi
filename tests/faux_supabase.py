@@ -18,7 +18,14 @@ que les vingt politiques de `001_socle.sql` :
                 leur proprietaire (le WITH CHECK du schema)
     delete      idem
     stockage    refuse tout objet dont le premier segment n'est pas l'appelant,
-                les sauts de repertoire et les chemins absolus compris
+                les sauts de repertoire et les chemins absolus compris ;
+                `list` rend des noms RELATIFS au prefixe, tries, une page a
+                la fois (`limit`/`offset`), comme `storage.search` ; un
+                sous-dossier a `id` null, comme dans l'API
+    admin       `service().auth.admin.delete_user(uid)` fait ce que les
+                cascades font : les lignes des six tables et les objets
+                `documents/<uid>/` partent. `FausseBase.admin_echec` le fait
+                echouer, `FausseBase.supprimes` compte ses appels
     session     N'A AUCUNE POLITIQUE (004) : un client de personne n'y lit
                 rien et n'y ecrit rien, quel que soit le filtre. Seul le
                 client de service (`FausseBase.service()`) y passe
@@ -90,6 +97,11 @@ class FausseBase:
         # Les fonctions SQL que la base connait (005). Un test qui en retire
         # une simule une migration non appliquee : l'appel rend PGRST202.
         self.fonctions: set[str] = {"compter_generation"}
+        # L'administration : les uid passes a `delete_user`, et l'exception a
+        # lever a la place (None : ca marche). Sur la base et non sur le client
+        # de service, parce que `Comptes._service()` en fabrique un par appel.
+        self.supprimes: list[str] = []
+        self.admin_echec: Exception | None = None
         # Pour verifier, dans un test, ce que la base a REELLEMENT vu passer.
         # Le troisieme element est l'appelant : un identifiant, ou "service".
         # Un appel de fonction se journalise ("rpc", <nom>, appelant).
@@ -139,7 +151,7 @@ class FauxClientService(FauxClient):
 
     def __init__(self, base: FausseBase) -> None:
         super().__init__(base, utilisateur=None)
-        self.auth = _FauxAuthService()
+        self.auth = _FauxAuthService(base)
 
     def table(self, nom: str) -> "FausseRequete":
         return FausseRequete(self._base, None, nom, service=True)
@@ -150,14 +162,34 @@ class FauxClientService(FauxClient):
 
 
 class _FauxAuthService:
-    """Crochet du chantier 3 (`auth.admin.delete_user`). Pas implemente."""
+    """`service.auth.admin.delete_user`, et ce que la vraie base fait ensuite.
 
-    def __init__(self) -> None:
+    GoTrue supprime la ligne d'`auth.users` ; les cles etrangeres des six
+    tables cascadent (001, 004). Le stockage, lui, ne cascade PAS en vrai —
+    le schema le dit en toutes lettres — mais les objets partent quand meme
+    ici, pour que le faux ne soit pas plus severe que la base sur un point
+    qui n'est pas celui teste : ce qui est teste, c'est que le code vide le
+    bucket AVANT, sous le RLS de la personne, et `FausseBase.requetes` en
+    garde la trace.
+    """
+
+    def __init__(self, base: FausseBase) -> None:
+        self._base = base
         self.admin = self
 
-    def delete_user(self, uid: str):
-        raise NotImplementedError(
-            "auth.admin.delete_user : le faux ne double pas encore l'administration")
+    def delete_user(self, uid: str, should_soft_delete: bool = False) -> None:
+        self._base.requetes.append(("delete_user", "auth.users", "service"))
+        if not re.match(r"^[0-9a-f-]{36}$", str(uid or "")):
+            raise ValueError(f"delete_user : identifiant mal forme {uid!r}")
+        if self._base.admin_echec is not None:
+            raise self._base.admin_echec
+        self._base.supprimes.append(uid)
+        with self._base._verrou:
+            for table, lignes in self._base.tables.items():
+                self._base.tables[table] = [l for l in lignes
+                                            if str(l.get("utilisateur")) != uid]
+            for cle in [c for c in self._base.objets if c.startswith(f"documents/{uid}/")]:
+                del self._base.objets[cle]
 
 
 class Reponse:
@@ -495,11 +527,47 @@ class FauxSeau:
         return octets
 
     def list(self, prefixe: str = "", options=None):
+        """Ce que `storage.search` rend, dans la forme qui compte.
+
+        LES NOMS SONT RELATIFS AU PREFIXE : « abc.pdf », jamais
+        « <uid>/abc.pdf ». Un sous-dossier apparait une fois, avec `id` null.
+        Le prefixe est un dossier (storage-api ajoute la barre s'il manque),
+        il passe par la politique comme un objet — un prefixe qui n'est pas
+        le sien rend une liste VIDE, jamais celle des autres — et la page est
+        vraiment une page : `limit` et `offset` s'appliquent, tries par nom.
+        Sans ca, le test des 250 objets ne prouverait rien.
+        """
+        self._base.requetes.append(("list", self._bucket, self._moi))
+        options = {"limit": 100, "offset": 0, **(options or {})}
+        prefixe = prefixe or ""
+        if prefixe and not prefixe.endswith("/"):
+            prefixe += "/"
+        if not self._permis(prefixe):
+            return []
         depart = f"{self._bucket}/{prefixe}"
-        return [{"name": c.split("/")[-1]} for c in self._base.objets
-                if c.startswith(depart)]
+        fichiers, dossiers = [], {}
+        for cle in self._base.objets:
+            if not cle.startswith(depart):
+                continue
+            relatif = cle[len(depart):]
+            if "/" in relatif:
+                dossiers.setdefault(relatif.split("/")[0], None)
+            else:
+                fichiers.append({"name": relatif,
+                                 "id": str(uuid.uuid5(uuid.NAMESPACE_URL, cle)),
+                                 "metadata": {"size": len(self._base.objets[cle])}})
+        entrees = ([{"name": d, "id": None} for d in sorted(dossiers)]
+                   + sorted(fichiers, key=lambda e: e["name"]))
+        debut = int(options["offset"])
+        return entrees[debut: debut + int(options["limit"])]
 
     def remove(self, cles):
+        """La politique `documents_suppression`, cle par cle. Rend les retirees."""
+        self._base.requetes.append(("remove", self._bucket, self._moi))
+        retirees = []
         for cle in cles:
-            self._base.objets.pop(f"{self._bucket}/{cle}", None)
-        return []
+            if not self._permis(cle):
+                raise RefusRLS("new row violates row-level security policy")
+            if self._base.objets.pop(f"{self._bucket}/{cle}", None) is not None:
+                retirees.append({"name": cle, "bucket_id": self._bucket})
+        return retirees

@@ -55,6 +55,55 @@ try:
     r = client.table("profil").select("utilisateur", count="exact").execute()
     print(f"    {'profil':<14} {r.count} ligne   {'ok' if not r.count else '<-- FUITE'}")
 
+    # LA TABLE DES SESSIONS (004) : AUCUNE POLITIQUE, ET CE N'EST PAS ASSEZ.
+    # Une table sans politique n'est pas une table sans acces : sans le
+    # `revoke all` et le RLS force, `authenticated` lirait les jetons de tout
+    # le monde. On pose une ligne pour ce compte avec la cle de service — elle
+    # est donc VISIBLE de qui a le droit — et on demande a l'anonyme puis au
+    # JWT : une erreur (permission denied) ou zero ligne, sinon fuite.
+    print("\n  La table des sessions est invisible sans la cle de service :")
+    empreinte = uuid.uuid4().hex + uuid.uuid4().hex
+    # L'insert est la ou 004 se voit : sans la table, PostgREST leve
+    # (PGRST205) et le script ne doit pas mourir sur une trace avant les
+    # controles qui suivent — il dit « ABSENTE » dans le style des autres
+    # lignes, saute les lectures (il n'y a rien a lire), et continue.
+    try:
+        service.table("session").insert({
+            "empreinte": empreinte, "utilisateur": intrus, "courriel": courriel,
+            "jeton": "jeton-d-essai", "rafraichir": "rafraichir-d-essai",
+            "expire_a": "2099-01-01T00:00:00+00:00",
+        }).execute()
+        posee = True
+    except Exception as exc:                                    # noqa: BLE001 — 004 absente
+        posee = False
+        print(f"    session   ABSENTE   <-- applique supabase/004_sessions.sql ({str(exc)[:60]})")
+    if posee:
+        vue = service.table("session").select("empreinte").eq(
+            "empreinte", empreinte).execute().data
+        print(f"    cle de service  {len(vue)} ligne   "
+              f"{'ok' if len(vue) == 1 else '<-- 004 ABSENTE ?'}")
+        for nom, lecteur in (("anonyme", create_client(c.supabase_url, c.supabase_cle)),
+                             ("JWT", client)):
+            try:
+                r = lecteur.table("session").select("empreinte").limit(1).execute()
+                if r.data:
+                    fuite = True
+                    print(f"    {nom:<14} VOIT {len(r.data)} LIGNE(S)   <-- FUITE : jetons lisibles")
+                else:
+                    print(f"    {nom:<14} 0 ligne   ok")
+            except Exception as exc:                            # noqa: BLE001 — refus attendu
+                print(f"    {nom:<14} refuse   ok   ({str(exc)[:60]})")
+        service.table("session").delete().eq("empreinte", empreinte).execute()
+
+    # 005 : la fonction du compteur existe. Sous la cle de service auth.uid()
+    # est NULL, donc aucune ligne touchee et NULL rendu — pas d'erreur.
+    print("\n  La fonction du quota existe (005) :")
+    try:
+        r = service.rpc("compter_generation", {}).execute()
+        print(f"    compter_generation   ok   (rend {r.data!r} sans auth.uid())")
+    except Exception as exc:                                    # noqa: BLE001
+        print(f"    compter_generation   ABSENTE   <-- applique supabase/005_quota.sql ({str(exc)[:60]})")
+
     print("\n  Il ne doit pas pouvoir s'attribuer une ligne d'un autre :")
     # On recupere un identifiant reel avec la cle de service, puis on tente.
     victime = service.table("candidature").select("id").limit(1).execute().data[0]["id"]

@@ -4,9 +4,10 @@
 {% block contenu %}
 {#
   Cet écran dit ce que l'application a trouvé au démarrage et ce qu'elle refuse
-  de faire. Il n'écrit que deux choses : la clé de l'extension, et les CV
-  déposés — qui vont dans la file, jamais directement dans le profil. Tout le
-  reste se règle dans le fichier .env, à la racine du dépôt.
+  de faire. Il n'écrit que trois choses : la clé de l'extension, les CV
+  déposés — qui vont dans la file, jamais directement dans le profil — et, tout
+  en bas, la suppression du compte, mot de passe retapé. Tout le reste se règle
+  dans le fichier .env, à la racine du dépôt.
 
   Les règles ci-dessous sont propres à cette page et n'existent nulle part
   ailleurs : elles rejoindront mise-en-page.css le jour où un deuxième écran en
@@ -65,6 +66,10 @@
   .source { display: flex; gap: 14px; align-items: flex-start; }
   .source__nom { font-size: var(--t-base); font-weight: 500; }
   .source p { margin: 3px 0 0; font-size: 14px; line-height: 1.6; color: var(--encre-2); }
+
+  /* --- la suppression du compte : le champ et le bouton sur une ligne --- */
+  .compte { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 18px; }
+  .compte .champ { flex: 1 1 220px; max-width: 340px; }
 
   @media (max-width: 720px) {
     .reglages { margin-top: 30px; padding: 0 18px; }
@@ -311,10 +316,41 @@
     </div>
   </section>
 
+  <!-- 6. Supprimer mon compte ---------------------------------------------- -->
+  {#
+    FAMILLE TERRE : c'est une limite, la derniere. Pas de confirm() natif — la
+    confirmation est le mot de passe retape, et le bouton dort tant que le
+    champ est vide. Le paragraphe ne promet que ce que la sequence efface
+    reellement (app/compte.py) ; ce qu'elle ne peut pas atteindre est dit
+    aussi.
+  #}
+  <section class="panneau" aria-labelledby="t-compte">
+    <div class="bandeau bandeau--terre">
+      <h2 id="t-compte">Supprimer mon compte</h2>
+      <p>Immédiat, et sans retour.</p>
+    </div>
+    <div class="panneau__corps">
+      <p class="panneau__mot">Ce qui part, tout de suite&nbsp;: ton profil et ton corpus, les CV
+         que tu as déposés, tes candidatures, les PDF générés, les questions et leurs réponses,
+         la clé d’extension, et tes sessions sur tous tes navigateurs.</p>
+      <p class="panneau__mot">Ce qui reste hors de portée&nbsp;: les CV déjà envoyés à ton courriel.
+         Retire aussi la clé des options de l’extension Chrome&nbsp;: elle ne mènera plus nulle part.</p>
+      <div class="compte">
+        <span class="champ">
+          <input id="compte-mdp" type="password" autocomplete="current-password"
+                 placeholder="Ton mot de passe" aria-label="Ton mot de passe">
+        </span>
+        <button type="button" class="btn btn--terre" id="compte-supprimer" disabled>Supprimer définitivement</button>
+      </div>
+      <div id="compte-retour"></div>
+    </div>
+  </section>
+
 </div>
 {% endblock %}
 
 {% block scripts %}
 <script src="/static/depot.js" defer></script>
 <script src="/static/cle.js" defer></script>
+<script src="/static/compte.js" defer></script>
 {% endblock %}

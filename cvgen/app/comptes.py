@@ -872,6 +872,64 @@ class Comptes:
             base.fermer(session._client)
             session._client = None
 
+    # ------------------------------------------------------------ supprimer
+
+    def mot_de_passe_ok(self, session: Session, motdepasse: str) -> bool:
+        """Le mot de passe est-il celui de CETTE session ?
+
+        LE COURRIEL VIENT DE LA SESSION, JAMAIS DU CORPS. Un corps qui
+        porterait l'adresse permettrait de verifier le mot de passe de
+        quelqu'un d'autre depuis sa propre session. La verification est un
+        `sign_in_with_password` aupres de Supabase : on ne compare rien ici,
+        on ne stocke rien.
+
+        ET LA SESSION GOTRUE AINSI CREEE EST FERMEE. Une connexion reussie
+        fabrique une famille de jetons cote Supabase ; jetee sans `sign_out`,
+        elle resterait vivante dans `auth.sessions` sans que personne ne la
+        tienne — une par verification, y compris quand la suite echoue.
+        `scope: local` ne touche que celle-la : les sessions de la personne
+        dans ses navigateurs continuent.
+        """
+        if not motdepasse:
+            return False
+        client = base.anonyme(self.config)
+        try:
+            try:
+                reponse = client.auth.sign_in_with_password(
+                    {"email": session.courriel, "password": motdepasse})
+            except (AuthApiError, AuthError):
+                return False
+            if reponse.session is None:
+                return False
+            try:
+                client.auth.sign_out({"scope": "local"})
+            except Exception:  # noqa: BLE001 — verifie ; une revocation ratee ne le defait pas
+                pass
+            return True
+        finally:
+            base.fermer(client)
+
+    def _service(self):
+        """Le client de service. Une methode pour qu'un double puisse la
+        remplacer : la route ne doit jamais appeler `base.service` en dur."""
+        return base.service(self.config)
+
+    def effacer_compte(self, utilisateur: str) -> None:
+        """`auth.admin.delete_user`, dur. Usage n° 3 de la liste blanche de
+        `base.service()` — et le SEUL geste de la suppression sous cette cle :
+        le stockage a ete vide avant, sous le RLS de la personne.
+
+        L'identifiant est valide AVANT : `delete_user` ne verifie que la
+        forme d'un uuid, et c'est ici que la regle « rien ne passe sous la cle
+        de service sans un uid valide » est tenue.
+        """
+        utilisateur = espace.valide(utilisateur)
+        service = self._service()
+        try:
+            service.auth.admin.delete_user(utilisateur)
+        finally:
+            base.fermer(service)
+
     # ---------------------------------------------------------------- client
 
     def client(self, session: Session) -> Client:

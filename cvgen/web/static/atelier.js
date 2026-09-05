@@ -67,6 +67,59 @@
     return el;
   }
 
+  /* ---------------------------------------------------------------- l'avis
+
+     Un compte rendu fermable. AUCUNE MINUTERIE : ce n'est pas une notification
+     de succes, c'est une liste de choses a corriger. Elle part quand la
+     personne l'a lue, pas quand un compteur le decide.
+
+     UN SEUL CONSTRUCTEUR, ICI. Il vivait dans discussion.js, que Reglages ne
+     charge pas ; la suppression de compte en avait besoin. La classe `.avis`
+     est dans la feuille commune, son constructeur est dans le script commun.
+     `options.surFermer` laisse l'appelant ranger ce qu'il a a ranger quand la
+     croix est cliquee (discussion.js oublie son compte rendu memorise). */
+
+  function avis(genre, titre, lignes, options) {
+    options = options || {};
+    var bloc = document.createElement("div");
+    bloc.className = "avis avis--" + genre;
+    bloc.setAttribute("role", "status");
+
+    var corps = document.createElement("div");
+    corps.className = "avis__corps";
+    var p = document.createElement("p");
+    p.className = "avis__titre";
+    p.textContent = titre;
+    corps.appendChild(p);
+
+    if ((lignes || []).length) {
+      var ul = document.createElement("ul");
+      lignes.slice(0, 8).forEach(function (x) {
+        var li = document.createElement("li");
+        li.textContent = x;
+        ul.appendChild(li);
+      });
+      corps.appendChild(ul);
+    }
+
+    var croix = document.createElement("button");
+    croix.type = "button";
+    croix.className = "avis__fermer";
+    croix.setAttribute("aria-label", "Masquer ce message");
+    croix.textContent = "\u00d7";
+    croix.addEventListener("click", function () {
+      bloc.remove();
+      if (options.surFermer) options.surFermer();
+    });
+
+    bloc.appendChild(corps);
+    bloc.appendChild(croix);
+    return bloc;
+  }
+
+  window.Atelier = window.Atelier || {};
+  window.Atelier.avis = avis;
+
   /* ------------------------------------------------------------- le reseau
 
      Une erreur reseau ne se rend jamais comme un vide : elle porte son code,

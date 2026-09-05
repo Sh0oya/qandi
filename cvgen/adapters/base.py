@@ -96,8 +96,10 @@ def service(config: Config) -> Client:
     1. resoudre une cle d'extension vers son proprietaire — l'extension n'a pas
        de JWT, il faut bien savoir a qui elle appartient avant d'en fabriquer un ;
     2. la reprise des donnees (`supabase/reprise_profil.py --service`) ;
-    3. la suppression de compte, qui doit vider le stockage avant que les
-       cascades effacent les lignes ;
+    3. la suppression de compte : `auth.admin.delete_user`, et rien d'autre.
+       Le stockage est vide AVANT, sous le RLS de la personne, avec son
+       propre client — la cle de service verrait tout, et un prefixe faux
+       rendrait la liste des autres au lieu d'une liste vide ;
     4. lire et ecrire la table des sessions (`004_sessions.sql`), parce qu'on
        cherche justement le JWT a partir d'un cookie qui n'en porte pas — il
        n'y a pas d'auth.uid() au moment ou on le cherche.

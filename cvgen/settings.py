@@ -41,7 +41,9 @@ class Config:
     smtp_port: int
     smtp_user: str
     smtp_password: str
-    mail_to: str
+    # PAS DE DESTINATAIRE ICI. `MAIL_TO` etait l'adresse globale du .env, et
+    # chaque CV de chaque compte y partait : le destinataire est le courriel
+    # du profil de la personne, lu au moment de l'envoi (`app/generate.py`).
     mail_enabled: bool
     api_key: str
     oauth_token: str
@@ -70,7 +72,7 @@ class Config:
 
     @property
     def mail_ready(self) -> bool:
-        return bool(self.smtp_user and self.smtp_password and self.mail_to)
+        return bool(self.smtp_user and self.smtp_password)
 
     @property
     def mail_missing(self) -> str:
@@ -78,7 +80,6 @@ class Config:
             name for name, value in (
                 ("SMTP_USER", self.smtp_user),
                 ("SMTP_APP_PASSWORD", self.smtp_password),
-                ("MAIL_TO", self.mail_to),
             ) if not value
         ]
         return ", ".join(absent)
@@ -94,7 +95,6 @@ def load_config() -> Config:
         smtp_port=_int("SMTP_PORT", 587),
         smtp_user=os.getenv("SMTP_USER", "").strip(),
         smtp_password=os.getenv("SMTP_APP_PASSWORD", "").replace(" ", "").strip(),
-        mail_to=os.getenv("MAIL_TO", "").strip(),
         mail_enabled=os.getenv("CVGEN_MAIL", "1").strip() not in ("0", "false", "no"),
         api_key=os.getenv("ANTHROPIC_API_KEY", "").strip(),
         oauth_token=os.getenv("CLAUDE_CODE_OAUTH_TOKEN", "").strip(),

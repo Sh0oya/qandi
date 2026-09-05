@@ -170,44 +170,12 @@
       });
   };
 
-  /* Un avis fermable. AUCUNE MINUTERIE : ce n'est pas une notification de
-     succes, c'est une liste de choses a corriger. Elle part quand la personne
-     l'a lue, pas quand un compteur le decide. */
+  /* L'avis fermable est construit par atelier.js (window.Atelier.avis), le
+     script commun charge par base.html avant celui-ci : un seul constructeur
+     pour la page Profil, le parcours de bienvenue et Reglages. Ici, fermer
+     l'avis oublie aussi le compte rendu memorise. */
   function avis(genre, titre, lignes) {
-    var bloc = document.createElement("div");
-    bloc.className = "avis avis--" + genre;
-    bloc.setAttribute("role", "status");
-
-    var corps = document.createElement("div");
-    corps.className = "avis__corps";
-    var p = document.createElement("p");
-    p.className = "avis__titre";
-    p.textContent = titre;
-    corps.appendChild(p);
-
-    if ((lignes || []).length) {
-      var ul = document.createElement("ul");
-      lignes.slice(0, 8).forEach(function (x) {
-        var li = document.createElement("li");
-        li.textContent = x;
-        ul.appendChild(li);
-      });
-      corps.appendChild(ul);
-    }
-
-    var croix = document.createElement("button");
-    croix.type = "button";
-    croix.className = "avis__fermer";
-    croix.setAttribute("aria-label", "Masquer ce message");
-    croix.textContent = "×";
-    croix.addEventListener("click", function () {
-      bloc.remove();
-      oublier();
-    });
-
-    bloc.appendChild(corps);
-    bloc.appendChild(croix);
-    return bloc;
+    return global.Atelier.avis(genre, titre, lignes, { surFermer: oublier });
   }
 
   Discussion.prototype.montrerLeVersement = function (d, restitue) {

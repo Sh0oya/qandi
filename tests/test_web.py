@@ -121,12 +121,17 @@ class Socle(unittest.TestCase):
         """
         from cvgen.web.file import file as travail
 
-        avant = (list(travail.attente), travail.compteur, list(travail.historique))
+        avant = (list(travail.attente), travail.compteur, list(travail.historique),
+                 list(travail.oublies), dict(travail.veilles), travail.actif)
 
         def rendre():
             with travail.verrou:
                 travail.attente, travail.compteur, travail.historique = (
                     avant[0], avant[1], avant[2])
+                travail.oublies.clear()
+                travail.oublies.extend(avant[3])
+                travail.veilles = avant[4]
+                travail.actif = avant[5]
             while not travail.jobs.empty():
                 travail.jobs.get_nowait()
                 travail.jobs.task_done()

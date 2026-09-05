@@ -336,7 +336,8 @@ def cmd_doctor(args) -> int:
               f"{nb} derivee(s) du profil" if nb else "renseigne veille.titres_recherches")
 
         check("mail SMTP", config.mail_ready,
-              f"vers {config.mail_to}" if config.mail_ready else f"absent de .env : {config.mail_missing}")
+              f"depuis {config.smtp_user}, vers le courriel de chaque profil"
+              if config.mail_ready else f"absent de .env : {config.mail_missing}")
 
         # Les sessions ne survivent au serveur que si la cle de service est la
         # ET que 004 est appliquee. Le repli en memoire ne se plaint que sur

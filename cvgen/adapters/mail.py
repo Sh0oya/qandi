@@ -125,18 +125,25 @@ def body_for(result: dict, render_report: dict | None = None, offer_url: str = "
     return "\n\n".join(sections)
 
 
-def send(config: Config, result: dict, pdf_path: Path, render_report: dict | None = None,
-         offer_url: str = "") -> None:
+def send(config: Config, destinataire: str, result: dict, pdf_path: Path,
+         render_report: dict | None = None, offer_url: str = "") -> None:
+    """Un CV a UNE personne : celle dont le profil porte `destinataire`.
+
+    L'adresse est un argument et non un reglage : `config` ne connait plus de
+    destinataire, parce qu'un serveur qui sert plusieurs comptes n'en a pas.
+    """
     if not config.mail_ready:
         raise MailError(
-            "configuration SMTP incomplete : renseigne SMTP_USER, SMTP_APP_PASSWORD "
-            "et MAIL_TO dans .env"
+            "configuration SMTP incomplete : renseigne SMTP_USER et SMTP_APP_PASSWORD "
+            "dans .env"
         )
+    if not (destinataire or "").strip():
+        raise MailError("aucun destinataire : le profil ne porte pas de courriel")
 
     message = EmailMessage()
     message["Subject"] = subject_for(result)
     message["From"] = config.smtp_user
-    message["To"] = config.mail_to
+    message["To"] = destinataire.strip()
     message.set_content(body_for(result, render_report, offer_url))
 
     if pdf_path.exists():
