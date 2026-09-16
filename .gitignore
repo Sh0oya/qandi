@@ -15,3 +15,7 @@ donnees/
 # verifies et les lacunes connues. Il ne doit jamais partir avec le depot.
 profile/profile.json
 profile/profile.json.*
+
+# Les CV et lettres de la personne qui developpe : sortis de l historique le
+# 16/09/2026, ils restent ici pour elle et ne partent jamais avec le depot.
+documents-personnels/
