@@ -83,6 +83,17 @@ def main() -> int:
     args = parseur.parse_args()
     racine = f"http://127.0.0.1:{args.port}"
 
+    # LE SERVEUR D'ABORD, LE COMPTE JETABLE ENSUITE. Sans lui, le script creait
+    # le compte, tombait sur « connexion refusee » a la premiere requete, et
+    # finissait sur une trace de vingt lignes apres avoir efface le compte en
+    # dernier recours. La cause tenait en une phrase.
+    try:
+        urllib.request.urlopen(racine + "/entrer", timeout=5).close()
+    except (urllib.error.URLError, OSError) as exc:
+        print(f"\n  aucun serveur ne repond sur {racine} ({getattr(exc, 'reason', exc)}).\n"
+              f"  Lance-le d'abord :  CVGEN_PORT={args.port} python -m cvgen serve\n")
+        return 2
+
     config = load_config()
     service = base.service(config)
 

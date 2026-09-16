@@ -52,13 +52,14 @@ Légende : `[ ]` à faire · `[~]` en cours · `[x]` fait · `[!]` bloqué sur q
 
 ### Comment vérifier que ça marche
 
-Trois outils, trois questions différentes. Les deux derniers **dépensent de l'argent** :
+Quatre outils, quatre questions différentes. Le dernier **dépense de l'argent** :
 ils appellent le modèle, ce qu'aucune suite de tests ne fait.
 
 | | question posée | coût |
 |---|---|---|
 | `supabase/verifier_isolation.py` | la **base** isole-t-elle ? | gratuit |
 | `supabase/verifier_application.py` | l'**application** isole-t-elle ce que la base isole ? | gratuit |
+| `supabase/verifier_sessions.py` | le **magasin de sessions** tient-il contre PostgREST (réservation par compare-and-set, écriture conditionnelle) ? | gratuit |
 | `supabase/verifier_parcours.py` | est-ce que **ça marche**, d'un compte vide à un CV ? | ~2 min, 5–7 appels modèle |
 
 ### Ce qui reste avant d'ouvrir à quelqu'un d'autre
@@ -78,7 +79,7 @@ ils appellent le modèle, ce qu'aucune suite de tests ne fait.
 - [ ] **Mesurer la composition de ces 62 000 jetons** — chaque tranche de 10 000 supprimée vaut 12 000 $/an à 1 000 utilisateurs. Le corpus fait 66 % de l'entrée
 - [ ] Politique de confidentialité + CGU (prérequis LinkedIn *et* obligation propre)
 - [ ] **Avant la mise en ligne, trois réglages** : `QANDI_HTTPS=1` derrière HTTPS ; `CVGEN_MAIL=0` ou un SMTP propre (le CV part maintenant au courriel du locataire, plus jamais à `MAIL_TO`) ; `OBSIDIAN_VAULT` vide (une note avec le CV en clair irait dans le vault de l'exploitant)
-- [ ] **Appliquer `supabase/004_sessions.sql` puis `005_quota.sql`** dans l'éditeur SQL du projet, puis lancer `verifier_isolation.py` (la table `session` invisible d'anon et d'un JWT ; `compter_generation` existe) et `verifier_application.py` (une ligne `session` après `/entrer`, zéro après `/sortir`, et le nettoyage passe par `POST /api/compte/supprimer`). Jusque-là, l'application tourne en repli mémoire et le quota n'est pas compté — les deux le disent
+- [x] **Appliquer `supabase/004_sessions.sql` puis `005_quota.sql`** — passées le 16/09, et les quatre scripts sont verts contre la vraie instance : la table `session` refuse l'anonyme et un JWT (« permission denied »), `compter_generation` existe, une ligne `session` naît à `/entrer` et meurt à `/sortir`, `storage.list` rend bien des noms relatifs, la suppression par la route laisse zéro objet, zéro ligne, zéro répertoire, et le compare-and-set de réservation tient (`or_` PostgREST, représentation rendue par un `update`). Le détail : lancer `verifier_isolation.py` (la table `session` invisible d'anon et d'un JWT ; `compter_generation` existe) et `verifier_application.py` (une ligne `session` après `/entrer`, zéro après `/sortir`, et le nettoyage passe par `POST /api/compte/supprimer`). Jusque-là, l'application tourne en repli mémoire et le quota n'est pas compté — les deux le disent
 - [x] **Suppression de compte** — `cvgen/app/compte.py`, dans l'ordre que `001_socle.sql` prescrit : refus si un travail tourne, mot de passe retapé, bucket vidé SOUS LE RLS de la personne (noms relatifs contrôlés segment par segment, jamais de pagination par offset pendant qu'on supprime, relecture vide sinon on s'arrête), file oubliée (pierre tombale : un job dépilé plus tard n'écrit ni disque ni historique), `delete_user` sous la clé de service (les cascades emportent les six tables), sessions fermées partout, `donnees/<uid>/` effacé avec un uid explicite et validé, hors de tout contexte, cookie effacé. Bob reste intact — base, bucket, disque, sessions — et la suite le prouve par mutation
 
 ---
