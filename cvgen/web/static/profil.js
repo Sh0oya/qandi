@@ -49,9 +49,64 @@
     rafraichirRanger();
   });
 
+  /* --------------------------------------------- qui tu es, ou tu veux aller
+
+     Les deux panneaux postent sur les routes du parcours, sans recharger : un
+     retour dit que c'est enregistre, un echec reste jusqu'a ce qu'on le ferme.
+     Le parcours promettait « tout se reprend depuis Profil » : c'est ici. */
+
+  function valeur(id) {
+    var el = document.getElementById(id);
+    return el ? el.value.trim() : "";
+  }
+
+  function retour(texte, echec) {
+    if (window.Atelier && window.Atelier.retour) {
+      window.Atelier.retour(texte, { echec: !!echec });
+    } else {
+      dire(texte, !echec ? false : true);
+    }
+  }
+
+  function enregistrer(bouton, url, corps, merci) {
+    bouton.disabled = true;
+    fetch(url, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(corps)
+    }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (d) {
+        if (!r.ok) throw new Error(d.detail || ("le serveur a répondu " + r.status));
+        return d;
+      });
+    }).then(function () { retour(merci); })
+      .catch(function (e) {
+        var mot = /failed to fetch|networkerror|load failed/i.test(e.message || "")
+          ? "Qandi ne répond pas — vérifie ta connexion et réessaie" : e.message;
+        retour(mot, true);
+      })
+      .finally(function () { bouton.disabled = false; });
+  }
+
   document.addEventListener("click", function (ev) {
     var b = ev.target.closest("[data-agir]");
     if (!b) return;
+    if (b.dataset.agir === "identite") {
+      return enregistrer(b, "/api/bienvenue/identite", {
+        nom: valeur("nom"), titre: valeur("titre"),
+        localisation: valeur("localisation"), courriel: valeur("courriel"),
+        telephone: valeur("telephone"),
+        liens: valeur("liens").split(/[\s,]+/).filter(Boolean)
+      }, "Identité enregistrée");
+    }
+    if (b.dataset.agir === "cible") {
+      return enregistrer(b, "/api/bienvenue/cible", {
+        role: valeur("role"),
+        horizon: valeur("horizon") || "deux ans",
+        lieu: valeur("lieu"),
+        titres: valeur("titres").split(",").map(function (t) { return t.trim(); }).filter(Boolean)
+      }, "Cible enregistrée — les prochaines offres sont notées contre elle");
+    }
     if (b.dataset.agir === "plus-de-questions") return discussion.demander(b);
     if (b.dataset.agir === "verser") {
       return discussion.verser(b).then(function () {

@@ -45,11 +45,19 @@
   /* --- le chemin : cinq etapes, et on voit d'ou l'on vient ---
      Les pastilles sont dans la famille avocat, qui est celle de l'avancement.
      Une etape franchie est pleine, l'etape en cours est cerclee, la suite est
-     creuse : la forme dit l'etat autant que la couleur. */
+     creuse : la forme dit l'etat autant que la couleur.
+
+     UNE ETAPE FRANCHIE EST UN BOUTON : on y revient. Une etape a venir aussi,
+     mais desactive — la forme reste la meme pour que le chemin ne saute pas,
+     et 44 px de haut parce que c'est un controle. */
   .chemin { display: flex; align-items: center; gap: 0; margin: 6px 0 30px;
             list-style: none; padding: 0; }
   .chemin__pas { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; }
   .chemin__pas:last-child { flex: 0 0 auto; }
+  .chemin__vers { display: flex; align-items: center; gap: 10px; min-height: 44px;
+                  min-width: 0; padding: 0; background: none; border: 0;
+                  cursor: pointer; font: inherit; color: inherit; text-align: left; }
+  .chemin__vers[disabled] { cursor: default; }
   .chemin__rond { width: 30px; height: 30px; flex-shrink: 0; display: grid;
                   place-items: center; border-radius: var(--r-bol);
                   background: var(--creux); border: 2px solid var(--filet);
@@ -60,6 +68,8 @@
                    border-radius: 2px; }
   .chemin__pas[data-etat="faite"] .chemin__rond { background: var(--avocat-fonce);
                    border-color: var(--avocat-fonce); color: var(--papier); }
+  .chemin__pas[data-etat="faite"] .chemin__vers:hover .chemin__mot { color: var(--encre);
+                   text-decoration: underline; text-underline-offset: 3px; }
   .chemin__pas[data-etat="faite"] .chemin__trait { background: var(--avocat-mi); }
   .chemin__pas[data-etat="ici"] .chemin__rond { background: var(--avocat-pale);
                    border-color: var(--avocat-fonce); color: var(--encre); }
@@ -73,12 +83,10 @@
                    color: var(--encre-2); }
   .parcours__pied { display: flex; align-items: center; justify-content: space-between;
                     gap: 14px; margin-top: 24px; flex-wrap: wrap; }
-
-  /* --- les champs, en deux colonnes quand la place le permet --- */
-  .grille { display: grid; grid-template-columns: 1fr 1fr; gap: 16px 18px; }
-  .grille > .pleine { grid-column: 1 / -1; }
-  .etiquette { display: block; font-size: 13.5px; margin: 0 0 7px; }
-  .aide { margin: 6px 0 0; font-size: 12.5px; line-height: 1.5; color: var(--encre-2); }
+  /* Deux boutons cote a cote qui passent a la ligne quand la place manque :
+     a 390 px, le span inline qui les tenait frolait la largeur utile. */
+  .parcours__paire { display: flex; align-items: center; gap: 10px 18px; flex-wrap: wrap; }
+  .parcours__droite { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
 
   /* --- le depot --- */
   .depot { display: flex; flex-direction: column; align-items: center; gap: 14px;
@@ -87,6 +95,9 @@
   .depot__mot { margin: 0; font-size: 14.5px; color: var(--encre-2); max-width: 40ch;
                 line-height: 1.6; }
   .depot__nom { font: 400 13.5px var(--mono); }
+  /* L'attente est franche : moutarde, sur toute la largeur, sous le depot. */
+  .parcours .attente { margin-top: 16px; padding: 14px 17px;
+                       background: var(--moutarde-pale); border-radius: var(--r-carte); }
 
   /* --- ce qu'on a lu : la citation en face de chaque element --- */
   .lu { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0;
@@ -102,11 +113,26 @@
   .lu__cite { display: block; margin-top: 7px; padding-left: 12px;
               border-left: 2px solid var(--avocat-mi); overflow-wrap: anywhere;
               font: italic 13px/1.5 var(--serif); color: var(--encre-2); }
+  /* Les realisations sous l'experience : ce sont elles qui entrent dans le
+     profil, pas seulement l'intitule. */
+  .lu__sous { margin: 8px 0 0; padding-left: 0; list-style: none;
+              display: flex; flex-direction: column; gap: 4px;
+              font-size: 13.5px; line-height: 1.5; color: var(--encre-2); }
+  .lu__sous li { padding-left: 14px; text-indent: -14px; }
+  .lu__sous li::before { content: "— "; color: var(--bord); }
+  .lu__titre { margin: 22px 0 8px; font: 400 var(--t-lg)/1.2 var(--serif); }
+  .lu__titre:first-child { margin-top: 0; }
+  /* Moutarde : ce que le modele n'a pas su lire attend un geste (un autre
+     fichier, une version texte), ce n'est pas un refus. */
+  .illisible { margin-top: 22px; padding: 15px 17px; background: var(--moutarde-pale);
+               border-radius: var(--r-carte); }
+  .illisible p { margin: 0 0 8px; font-size: 14px; }
+  .illisible ul { margin: 0; padding-left: 20px; font-size: 13.5px; line-height: 1.6;
+                  color: var(--encre-2); }
 
   @media (max-width: 620px) {
     .parcours__entete { padding: 0 20px; }
     .parcours__corps { padding: 6px 20px 56px; }
-    .grille { grid-template-columns: 1fr; }
     .chemin__mot { display: none; }
   }
 </style>
@@ -115,6 +141,12 @@
   <header class="parcours__entete">
     <div class="marque">Qand<span>i</span></div>
     <div class="parcours__qui">
+      <button class="theme" id="theme" aria-label="Basculer le thème" title="Basculer clair / sombre">
+        <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor"
+             stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M15.5 12.2A6.5 6.5 0 0 1 7.8 4.5a6.5 6.5 0 1 0 7.7 7.7Z"></path>
+        </svg>
+      </button>
       <span>{{ moi.courriel }}</span>
       <form method="post" action="/sortir" style="margin:0">
         <button type="submit" class="btn btn--contour compte-actuel__sortir">Sortir</button>
@@ -129,32 +161,54 @@
       {% for e in etapes if e != 'fini' %}
         <li class="chemin__pas" data-pas="{{ e }}"
             data-etat="{% if loop.index0 < etat.indice %}faite{% elif loop.index0 == etat.indice %}ici{% else %}reste{% endif %}">
-          <span class="chemin__rond" aria-hidden="true">{{ loop.index }}</span>
-          <span class="chemin__mot">{{ etiquettes[e] }}</span>
+          <button type="button" class="chemin__vers" data-agir="revenir" data-etape="{{ e }}"
+                  {% if loop.index0 >= etat.indice %}disabled{% endif %}>
+            <span class="chemin__rond" aria-hidden="true">{{ loop.index }}</span>
+            <span class="chemin__mot">{{ etiquettes[e] }}</span>
+          </button>
           {% if not loop.last %}<span class="chemin__trait"></span>{% endif %}
         </li>
       {% endfor %}
     </ol>
 
     <p class="souci" id="souci" role="alert" hidden></p>
+    {#
+      Les echecs du lot en cours, rendus par le serveur : le sondage du
+      script les dit pendant la lecture, mais il ne tourne plus au retour
+      apres un onglet ferme ni apres le rechargement qui ouvre la relecture —
+      et la relecture s'ouvrait sur le seul CV lu sans dire que l'autre avait
+      ete perdu. Sur les volets CV et relecture seulement : plus loin, la
+      personne a range ce qui a ete lu et l'echec n'est plus une action.
+    #}
+    {% if echecs and etat.etape in ('cv', 'relecture') %}
+      <p class="souci" id="echecs-lecture" role="alert">
+        {% if echecs | length > 1 %}Ces CV n’ont pas pu être lus{% else %}Ce CV n’a pas pu être lu{% endif %} —
+        {% for e in echecs %}{{ e.fichier }}&nbsp;: {{ e.motif }}{% if not loop.last %} ; {% endif %}{% endfor %}.
+        Corrige le fichier et redépose-le.
+      </p>
+    {% endif %}
 
     <!-- 1. Qui tu es ---------------------------------------------------- -->
     <section class="volet" data-volet="identite" aria-labelledby="t-identite">
       <div class="panneau">
         <div class="bandeau bandeau--avocat">
           <h1 id="t-identite">Qui tu es</h1>
-          <p class="parcours__mot">Ce qui s’imprime en haut de chaque CV. Rien de plus
-             pour l’instant&nbsp;: le reste, on le lira dans ton CV.</p>
+          <p class="parcours__mot">Cinq pas, dix minutes, un CV sous la main&nbsp;: qui tu
+             es, ton CV, ce qu’on y a lu, ce qu’il ne dit pas, où tu veux aller.
+             <strong>Rien n’est inventé</strong>&nbsp;: chaque ligne de ton profil cite la
+             phrase d’où elle sort, et rien n’y entre sans que tu l’aies vu.</p>
+          <p class="parcours__mot">Pour commencer, ce qui s’imprime en haut de chaque CV.
+             Rien de plus pour l’instant&nbsp;: le reste, on le lira dans ton CV.</p>
         </div>
         <div class="panneau__corps">
           <div class="grille">
             <div class="pleine">
-              <label class="etiquette" for="nom">Nom et prénom</label>
+              <label class="libelle" for="nom">Nom et prénom</label>
               <span class="champ"><input id="nom" autocomplete="name"
                      value="{{ etat.profil.nom or '' }}" placeholder="Camille Durand"></span>
             </div>
             <div class="pleine">
-              <label class="etiquette" for="titre">Ce que tu cherches, en une ligne</label>
+              <label class="libelle" for="titre">Ce que tu cherches, en une ligne</label>
               <span class="champ"><input id="titre"
                      value="{{ etat.profil.titre or '' }}"
                      placeholder="Alternance data & IA, septembre 2026"></span>
@@ -162,22 +216,22 @@
                  sert d’accroche quand l’offre ne dit rien de précis.</p>
             </div>
             <div>
-              <label class="etiquette" for="localisation">Où tu es</label>
+              <label class="libelle" for="localisation">Où tu es</label>
               <span class="champ"><input id="localisation"
                      value="{{ etat.profil.localisation or '' }}" placeholder="Paris, France"></span>
             </div>
             <div>
-              <label class="etiquette" for="telephone">Téléphone</label>
+              <label class="libelle" for="telephone">Téléphone</label>
               <span class="champ"><input id="telephone" type="tel" autocomplete="tel"
                      value="{{ etat.profil.telephone or '' }}" placeholder="+33 6 12 34 56 78"></span>
             </div>
             <div class="pleine">
-              <label class="etiquette" for="courriel">Adresse à mettre sur le CV</label>
+              <label class="libelle" for="courriel">Adresse à mettre sur le CV</label>
               <span class="champ"><input id="courriel" type="email" autocomplete="email"
                      value="{{ etat.profil.courriel or moi.courriel }}"></span>
             </div>
             <div class="pleine">
-              <label class="etiquette" for="liens">Liens, un par ligne</label>
+              <label class="libelle" for="liens">Liens, séparés par un espace</label>
               <span class="champ"><input id="liens"
                      value="{{ (etat.profil.liens or []) | join(' ') }}"
                      placeholder="linkedin.com/in/… github.com/…"></span>
@@ -208,7 +262,13 @@
              phrase du CV d’où il sort.</p>
         </div>
         <div class="panneau__corps">
-          <div class="depot" id="zone-depot">
+          {#
+            `data-lecture="oui"` : une lecture tourne pour ce compte. Fermer
+            l'onglet pendant la lecture et revenir montrait un volet vide, sans
+            trace ; la personne redeposait, et le CV etait lu (et paye) deux fois.
+          #}
+          <div class="depot" id="zone-depot"
+               data-lecture="{{ 'oui' if file.en_file > 0 else 'non' }}">
             <p class="depot__mot">PDF, DOCX ou TXT, dix au maximum. Un scan sans couche
                texte ne se lit pas&nbsp;: réenregistre-le depuis le document d’origine.</p>
             <input id="cv-fichier" type="file" multiple accept=".pdf,.docx,.txt,.md" class="hors-vue">
@@ -217,12 +277,17 @@
           </div>
           <div class="attente" id="cv-attente" hidden>
             <span class="attente__point"></span>
-            <span id="cv-etape">lecture en cours…</span>
+            <span id="cv-etape">lecture de ton CV — entre trente secondes et deux minutes</span>
           </div>
           <div class="parcours__pied">
-            <button type="button" class="discret" data-agir="sauter-cv">
-              Je n’ai pas de CV sous la main
-            </button>
+            <span class="parcours__paire">
+              <button type="button" class="discret" data-agir="revenir" data-etape="identite">
+                Revenir à «&nbsp;{{ titres['identite'] }}&nbsp;»
+              </button>
+              <button type="button" class="discret" data-agir="sauter-cv">
+                Je n’ai pas de CV sous la main
+              </button>
+            </span>
             <button type="button" class="btn btn--plein" data-agir="deposer" disabled>Lire mon CV</button>
           </div>
         </div>
@@ -236,7 +301,7 @@
           <h1 id="t-relecture">Ce qu’on a lu</h1>
           <p class="parcours__mot">Chaque ligne porte la phrase de ton CV d’où elle
              vient. C’est ce qui empêche d’inventer&nbsp;: ce qui n’a pas de citation
-             ne rentre pas.</p>
+             ne rentre pas. Les chiffres sont ceux du document, pas une estimation.</p>
           {% if propose.fichiers | length > 1 %}
             <p class="parcours__mot">Rapproché depuis <strong>{{ propose.fichiers | length }} documents</strong>.
               {% if propose.questions_avant_fusion > propose.a_confirmer | length %}
@@ -248,27 +313,114 @@
           {% endif %}
         </div>
         <div class="panneau__corps">
-          {% if propose.experiences or propose.projets %}
-            <ul class="lu">
-              {% for e in propose.experiences or [] %}
-                <li class="lu__ligne">
-                  <span class="lu__quoi">{{ e.intitule }} — {{ e.employeur }}</span>
-                  <span class="lu__ou">{{ e.debut }} → {{ e.fin }}{% if e.lieu %} · {{ e.lieu }}{% endif %}
-                    {%- if e.sources | length > 1 %} · <strong>vue dans {{ e.sources | length }} CV</strong>{% endif %}</span>
-                  {% if e.citation %}<span class="lu__cite">{{ e.citation }}</span>{% endif %}
-                </li>
-              {% endfor %}
-              {% for p in propose.projets or [] %}
-                <li class="lu__ligne">
-                  <span class="lu__quoi">{{ p.nom }}</span>
-                  <span class="lu__ou">{{ p.quoi }}</span>
-                  {% if p.citation %}<span class="lu__cite">{{ p.citation }}</span>{% endif %}
-                </li>
-              {% endfor %}
-            </ul>
+          {% if propose.fichiers %}
+            {#
+              TOUT CE QUI ENTRE EST MONTRE. Le volet ne montrait que les intitules
+              et les projets : la personne validait « C'est juste » sans avoir vu
+              les realisations, les chiffres, la formation, les langues et les
+              technologies qui allaient rejoindre son profil.
+            #}
+            {% if propose.experiences or propose.projets %}
+              <h2 class="lu__titre">Expériences et projets</h2>
+              <ul class="lu">
+                {% for e in propose.experiences or [] %}
+                  <li class="lu__ligne">
+                    <span class="lu__quoi">{{ e.intitule }} — {{ e.employeur }}</span>
+                    <span class="lu__ou">{{ e.debut }} → {{ e.fin }}{% if e.lieu %} · {{ e.lieu }}{% endif %}
+                      {%- if e.sources | length > 1 %} · <strong>vue dans {{ e.sources | length }} CV</strong>{% endif %}</span>
+                    {% if e.realisations %}
+                      <ul class="lu__sous">
+                        {% for r in e.realisations %}<li>{{ r }}</li>{% endfor %}
+                      </ul>
+                    {% endif %}
+                    {% if e.technologies %}
+                      <p class="depot__tags">
+                        {% for t in e.technologies %}<span class="etiquette etiquette--neutre">{{ t }}</span>{% endfor %}
+                      </p>
+                    {% endif %}
+                    {% if e.citation %}<span class="lu__cite">{{ e.citation }}</span>{% endif %}
+                  </li>
+                {% endfor %}
+                {% for p in propose.projets or [] %}
+                  <li class="lu__ligne">
+                    <span class="lu__quoi">{{ p.nom }}</span>
+                    <span class="lu__ou">{{ p.quoi }}</span>
+                    {% if p.citation %}<span class="lu__cite">{{ p.citation }}</span>{% endif %}
+                  </li>
+                {% endfor %}
+              </ul>
+            {% endif %}
+
+            {% if propose.chiffres %}
+              <h2 class="lu__titre">{{ propose.chiffres | length }} chiffre{{ 's' if propose.chiffres | length > 1 }}</h2>
+              <ul class="lu">
+                {% for c in propose.chiffres %}
+                  <li class="lu__ligne">
+                    <span class="lu__quoi"><span class="mono">{{ c.chiffre }}</span> — {{ c.contexte }}</span>
+                    {% if c.citation %}<span class="lu__cite">{{ c.citation }}</span>{% endif %}
+                  </li>
+                {% endfor %}
+              </ul>
+            {% endif %}
+
+            {% if propose.formation %}
+              <h2 class="lu__titre">Formation</h2>
+              <ul class="lu">
+                {% for f in propose.formation %}
+                  <li class="lu__ligne">
+                    <span class="lu__quoi">{{ f.diplome or f.etablissement }}</span>
+                    <span class="lu__ou">{{ f.etablissement }}{% if f.annee %} · {{ f.annee }}{% endif %}</span>
+                    {% if f.citation %}<span class="lu__cite">{{ f.citation }}</span>{% endif %}
+                  </li>
+                {% endfor %}
+              </ul>
+            {% endif %}
+
+            {% if propose.langues %}
+              <h2 class="lu__titre">Langues</h2>
+              <ul class="lu">
+                {% for l in propose.langues %}
+                  <li class="lu__ligne">
+                    <span class="lu__quoi">{{ l.langue }} — {{ l.niveau }}</span>
+                    {% if l.citation %}<span class="lu__cite">{{ l.citation }}</span>{% endif %}
+                  </li>
+                {% endfor %}
+              </ul>
+            {% endif %}
+
+            {% if propose.certifications %}
+              <h2 class="lu__titre">Certifications</h2>
+              <ul class="lu">
+                {% for c in propose.certifications %}
+                  <li class="lu__ligne">
+                    <span class="lu__quoi">{{ c.nom or c.intitule }}</span>
+                    {% if c.organisme or c.annee %}
+                      <span class="lu__ou">{{ c.organisme }}{% if c.annee %} · {{ c.annee }}{% endif %}</span>
+                    {% endif %}
+                    {% if c.citation %}<span class="lu__cite">{{ c.citation }}</span>{% endif %}
+                  </li>
+                {% endfor %}
+              </ul>
+            {% endif %}
+
+            {% if propose.technologies and propose.technologies.citees %}
+              <h2 class="lu__titre">{{ propose.technologies.citees | length }} technologies citées</h2>
+              <p class="parcours__mot" style="margin:0 0 8px">Nommées dans le document. Le niveau
+                 n’est pas déduit&nbsp;: c’est la discussion qui le précise.</p>
+              <p class="depot__tags">
+                {% for t in propose.technologies.citees %}<span class="etiquette etiquette--neutre">{{ t }}</span>{% endfor %}
+              </p>
+            {% endif %}
+
+            {% if propose.illisible %}
+              <div class="illisible">
+                <p><strong>Ce que le modèle n’a pas su lire</strong></p>
+                <ul>{% for x in propose.illisible[:6] %}<li>{{ x }}</li>{% endfor %}</ul>
+              </div>
+            {% endif %}
           {% else %}
             <p class="parcours__mot" style="margin-top:0">Rien n’a encore été lu.
-               Reviens à l’étape précédente pour déposer un CV.</p>
+               Dépose un CV, ou passe cette étape depuis le volet précédent.</p>
           {% endif %}
 
           {% if non_etaye %}
@@ -281,11 +433,17 @@
 
           <div class="parcours__pied">
             <button type="button" class="discret" data-agir="retour-cv">
-              Déposer un autre CV
+              {% if propose.fichiers %}Déposer un autre CV{% else %}Déposer un CV{% endif %}
             </button>
-            <button type="button" class="btn btn--plein" data-agir="accepter">
-              C’est juste, continuer
-            </button>
+            <span class="parcours__droite">
+              <button type="button" class="btn btn--plein" data-agir="accepter"
+                      {% if not propose.fichiers %}disabled{% endif %}>
+                C’est juste, continuer
+              </button>
+              {% if not propose.fichiers %}
+                <span class="aide">rien à confirmer pour l’instant</span>
+              {% endif %}
+            </span>
           </div>
         </div>
       </div>
@@ -304,15 +462,20 @@
           {% include "_questions.html" with context %}
 
           <div class="parcours__pied">
-            <button type="button" class="discret" data-agir="sauter-discussion">
-              Passer cette étape
-            </button>
-            <span style="display:flex;gap:10px">
+            <span class="parcours__paire">
+              <button type="button" class="discret" data-agir="revenir" data-etape="relecture">
+                Revenir à «&nbsp;{{ titres['relecture'] }}&nbsp;»
+              </button>
+              <button type="button" class="discret" data-agir="sauter-discussion">
+                Passer cette étape
+              </button>
+            </span>
+            <span class="parcours__paire">
               <button type="button" class="btn btn--contour" data-agir="plus-de-questions">
                 D’autres questions
               </button>
               <button type="button" class="btn btn--plein" data-agir="finir-discussion">
-                J’ai fini
+                Ranger mes réponses et continuer
               </button>
             </span>
           </div>
@@ -330,27 +493,34 @@
              La seconde n’a de sens que si tu dis vers quoi.</p>
         </div>
         <div class="panneau__corps">
+          {#
+            LE DEFAUT EST UN EXEMPLE, PAS UNE VALEUR. `cible_actuelle()` rend le
+            bareme generique tant que la personne n'a rien choisi ; le rendre en
+            `value` faisait lire a un inconnu que Qandi lui proposait ce poste.
+          #}
           <div class="grille">
             <div class="pleine">
-              <label class="etiquette" for="role">Le poste que tu vises</label>
-              <span class="champ"><input id="role" value="{{ cible.role }}"
+              <label class="libelle" for="role">Le poste que tu vises</label>
+              <span class="champ"><input id="role"
+                     value="{{ '' if cible.defaut else cible.role }}"
                      placeholder="Forward Deployed Engineer"></span>
               <p class="aide">Pas forcément atteignable tout de suite. C’est la direction,
                  pas la prochaine étape.</p>
             </div>
             <div>
-              <label class="etiquette" for="horizon">À quelle échéance</label>
-              <span class="champ"><input id="horizon" value="{{ cible.horizon }}"
+              <label class="libelle" for="horizon">À quelle échéance</label>
+              <span class="champ"><input id="horizon"
+                     value="{{ '' if cible.defaut else cible.horizon }}"
                      placeholder="deux ans"></span>
             </div>
             <div>
-              <label class="etiquette" for="lieu">Où tu cherches</label>
+              <label class="libelle" for="lieu">Où tu cherches</label>
               <span class="champ"><input id="lieu"
                      value="{{ etat.profil.localisation or '' }}" placeholder="Île-de-France"></span>
             </div>
             <div class="pleine">
-              <label class="etiquette" for="titres">Les intitulés que tu vises, séparés par des virgules</label>
-              <span class="champ"><input id="titres"
+              <label class="libelle" for="titres">Les intitulés que tu vises, séparés par des virgules</label>
+              <span class="champ"><input id="titres" value="{{ cible.titres | join(', ') }}"
                      placeholder="data analyst, analyste IA, business analyst"></span>
               <p class="aide">Ce sont eux qui deviennent les requêtes de la veille. Trois ou
                  quatre suffisent&nbsp;; au-delà, les résultats se diluent.</p>
@@ -358,9 +528,19 @@
           </div>
 
           <div class="parcours__pied">
-            <button type="button" class="discret" data-agir="sauter-cible">
-              Utiliser les critères par défaut
-            </button>
+            <span class="parcours__paire">
+              <button type="button" class="discret" data-agir="revenir" data-etape="discussion">
+                Revenir à «&nbsp;{{ titres['discussion'] }}&nbsp;»
+              </button>
+              {#
+                Ce bouton N'ECRIT AUCUNE CIBLE. Il enregistrait « Poste vise »,
+                qui entrait dans les prompts et notait chaque offre. Sans cible,
+                les offres sont notees sur le bareme generique, et Profil le dit.
+              #}
+              <button type="button" class="discret" data-agir="sauter-cible">
+                Je préciserai plus tard — terminer
+              </button>
+            </span>
             <button type="button" class="btn btn--plein" data-agir="cible">Terminer</button>
           </div>
         </div>
@@ -373,7 +553,8 @@
         <div class="bandeau bandeau--avocat">
           <h1 id="t-fini">C’est prêt</h1>
           <p class="parcours__mot">Ton profil existe. Tu peux te tromper, revenir,
-             compléter&nbsp;: tout se reprend depuis Réglages.</p>
+             compléter&nbsp;: tout se reprend depuis Profil, derrière ton adresse
+             en haut à droite.</p>
         </div>
         <div class="panneau__corps">
           <p class="parcours__mot" style="margin-top:0">
@@ -383,7 +564,7 @@
           </p>
           <div class="parcours__pied">
             <span></span>
-            <a class="btn btn--plein" href="/accueil?visite=1">Ouvrir le tableau de bord</a>
+            <a class="btn btn--plein" href="/accueil">Ouvrir le tableau de bord</a>
           </div>
         </div>
       </div>
@@ -394,19 +575,14 @@
 
 <div class="retours" id="retours" role="status" aria-live="polite"></div>
 
+{#
+  atelier.js D'ABORD : discussion.js appelle `Atelier.avis`, qui y vit. La
+  page n'etend pas base.html, qui le charge pour les autres ecrans ; l'oublier
+  ici faisait planter « J'ai fini » et tuait la page au rechargement. Il gere
+  aussi le bouton de theme de l'en-tete.
+#}
+<script src="/static/atelier.js"></script>
 <script src="/static/discussion.js"></script>
 <script src="/static/bienvenue.js"></script>
-<script>
-  (function () {
-    var b = document.getElementById("theme");
-    if (!b) return;
-    b.addEventListener("click", function () {
-      var r = document.documentElement;
-      var suivant = r.dataset.theme === "sombre" ? "clair" : "sombre";
-      r.dataset.theme = suivant;
-      try { localStorage.setItem("qandi-theme", suivant); } catch (e) { /* rien */ }
-    });
-  })();
-</script>
 </body>
 </html>

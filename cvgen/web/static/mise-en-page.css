@@ -301,11 +301,28 @@
 
 /* Un bouton qui n'insiste pas : sauter une etape, passer une question. Il agit,
    donc il reste un bouton — mais il ne dispute pas l'attention a l'action
-   principale, qui est a cote. */
-.discret { background: none; border: 0; cursor: pointer; padding: 0;
+   principale, qui est a cote. 44 px RENDUS comme tout controle : il faisait
+   la hauteur de son texte, et c'est au doigt, sur le parcours, qu'on ratait
+   « Je ne sais pas » et « Passer cette etape ». L'apparence ne change pas,
+   la cible oui. */
+.discret { display: inline-flex; align-items: center; min-height: 44px;
+           background: none; border: 0; cursor: pointer; padding: 0;
            font: 400 14px var(--sans); color: var(--encre-2);
            text-decoration: underline; text-underline-offset: 3px; }
 .discret:hover { color: var(--encre); }
+.discret[disabled] { cursor: not-allowed; text-decoration: none; }
+
+/* --- les champs d'un formulaire, en deux colonnes quand la place le permet ---
+   Ils servent au parcours de bienvenue ET a la page Profil (identite, cible) :
+   une primitive qui sert a deux pages vit ici. `.libelle` et non `.etiquette`,
+   qui est deja la pastille (source, technologie) dans cette feuille. */
+.grille { display: grid; grid-template-columns: 1fr 1fr; gap: 16px 18px; }
+.grille > .pleine { grid-column: 1 / -1; }
+.libelle { display: block; font-size: 13.5px; margin: 0 0 7px; }
+.aide { margin: 6px 0 0; font-size: 12.5px; line-height: 1.5; color: var(--encre-2); }
+@media (max-width: 620px) {
+  .grille { grid-template-columns: 1fr; }
+}
 
 .attente { display: flex; align-items: center; gap: 12px; font-size: 14px;
            color: var(--encre-2); }
@@ -333,8 +350,11 @@
 .avis__titre { margin: 0; font-size: 14px; line-height: 1.55; }
 .avis__corps ul { margin: 9px 0 0; padding-left: 20px; font-size: 13.5px;
                   line-height: 1.6; color: var(--encre-2); }
+/* 44 px RENDUS, avec une marge negative pour que la croix n'ecarte pas le
+   texte : la cible grandit, la mise en page ne bouge pas. */
 .avis__fermer {
-  width: 30px; height: 30px; flex-shrink: 0; display: grid; place-items: center;
+  width: 44px; height: 44px; margin: -7px -7px -7px 0;
+  flex-shrink: 0; display: grid; place-items: center;
   background: transparent; border: 0; border-radius: var(--r-bol); cursor: pointer;
   font-size: 20px; line-height: 1; color: var(--encre-2);
   transition: background var(--calme), color var(--calme);
@@ -364,8 +384,10 @@
 }
 .visite__haut { display: flex; align-items: center; justify-content: space-between; }
 .visite__compte { font-size: var(--t-xs); color: var(--encre-2); }
+/* 44 px rendus, marge negative : la croix ne pousse pas le compteur a cote. */
 .visite__croix {
-  width: 30px; height: 30px; display: grid; place-items: center;
+  width: 44px; height: 44px; margin: -7px -9px -7px 0;
+  display: grid; place-items: center;
   background: transparent; border: 0; border-radius: var(--r-bol);
   font-size: 20px; line-height: 1; color: var(--encre-2); cursor: pointer;
 }
@@ -374,7 +396,8 @@
 .visite__mot { margin: 8px 0 0; font-size: 14px; line-height: 1.6; color: var(--encre-2); }
 .visite__bas { display: flex; align-items: center; justify-content: space-between;
                gap: 12px; margin-top: 16px; }
-.visite__passer { background: none; border: 0; cursor: pointer; padding: 0;
+.visite__passer { display: inline-flex; align-items: center; min-height: 44px;
+                  background: none; border: 0; cursor: pointer; padding: 0;
                   font: 400 13.5px var(--sans); color: var(--encre-2);
                   text-decoration: underline; text-underline-offset: 3px; }
 .visite__passer:hover { color: var(--encre); }

@@ -107,6 +107,24 @@ def jour(iso: str) -> str:
     return f"{iso[8:10]}.{iso[5:7]}"
 
 
+MOIS = ("janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août",
+        "septembre", "octobre", "novembre", "décembre")
+
+
+def jour_long(iso: str) -> str:
+    """Une date ISO en « 17 septembre », ou une chaine vide si elle manque.
+
+    Pour une phrase qui se lit (« range dans ton profil le 17 septembre »), la
+    ou `jour()` sert les colonnes serrees d'un tableau.
+    """
+    if not iso or len(iso) < 10:
+        return ""
+    try:
+        return f"{int(iso[8:10])} {MOIS[int(iso[5:7]) - 1]}"
+    except (ValueError, IndexError):
+        return ""
+
+
 def _jours_depuis(iso: str) -> int | None:
     if not iso or len(iso) < 10:
         return None
@@ -620,7 +638,12 @@ def profil(request: Request, session: _comptes.Session = Depends(locataire)):
                     lus=len(propose.get("fichiers") or []),
                     maximum=depot.MAX_DEPOTS,
                     propose=propose,
+                    accepte_le=jour_long(propose.get("accepte_le") or ""),
                     non_etaye=propose.get("non_etaye") or [],
+                    # L'identite et la cible s'editent ici : le parcours n'est
+                    # pas le seul jour ou l'on se corrige.
+                    identite=parcours.identite_actuelle(),
+                    cible=parcours.cible_actuelle(),
                     groupes=parcours.questions_par_genre(),
                     ouvertes=parcours.combien_ouvertes(),
                     a_verser=[q for q in parcours.questions_repondues(limite=40, genre=None)
@@ -661,16 +684,24 @@ def bienvenue(request: Request, session: _comptes.Session = Depends(locataire)):
     with dedans(session):
         etat = parcours.etat()
         propose = depot.fusionne()
+        instant = file.instantane(session.utilisateur)
         return gabarits.TemplateResponse(request, "bienvenue.html", {
             "onglet": "", "moi": {"courriel": session.courriel},
             "etat": etat, "etapes": parcours.ETAPES, "titres": parcours.TITRES,
             "etiquettes": parcours.ETIQUETTES,
             "propose": propose,
             "non_etaye": propose.get("non_etaye") or [],
-            "questions": parcours.questions_ouvertes(),
+            # `_questions.html` boucle sur `groupes` : le meme gabarit que
+            # Profil, compact parce que la place est comptee.
+            "groupes": parcours.groupes_pour_le_parcours(),
+            "compact": True,
             "repondues": parcours.questions_repondues(limite=20),
             "cible": parcours.cible_actuelle(),
-            "file": file.instantane(session.utilisateur),
+            "file": instant,
+            # Les echecs du lot en cours, rendus par le gabarit : au retour
+            # apres un onglet ferme, ou apres le rechargement qui ouvre la
+            # relecture, le sondage du script ne tourne plus pour les dire.
+            "echecs": parcours.echecs_de_lecture(instant),
         })
 
 
@@ -687,13 +718,18 @@ def bienvenue_identite(corps: Identite,
 
 @app.post("/api/bienvenue/etape")
 def bienvenue_etape(corps: Etape, session: _comptes.Session = Depends(locataire)):
-    """Avancer, revenir, ou passer. Une etape sautee reste sautable plus tard."""
+    """Avancer, revenir, ou passer. Une etape sautee reste sautable plus tard.
+
+    L'etape demandee est celle qu'on rend : « Deposer un autre CV » ecrivait
+    « cv », puis `etat()` re-promouvait « relecture » dans la meme requete —
+    deux ecritures, et une reponse qui contredisait l'ecran.
+    """
     with dedans(session):
         try:
             parcours.avancer(corps.etape)
         except parcours.BienvenueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
-        return parcours.etat() | {"profil": None}
+        return parcours.etat(promouvoir=False) | {"profil": None}
 
 
 @app.get("/api/bienvenue/lecture")
@@ -718,6 +754,10 @@ def bienvenue_lecture(session: _comptes.Session = Depends(locataire)):
             "en_cours": bool(instant["actif"]) or instant["en_file"] > 0,
             "restants": instant["en_file"],
             "etape": (instant["actif"] or {}).get("etape", ""),
+            # Un echec se voit tout de suite, pas douze minutes plus tard ; et
+            # « occupee » dit que quelqu'un d'autre passe avant, sans dire quoi.
+            "echecs": parcours.echecs_de_lecture(instant),
+            "occupee": bool(instant["occupee"]),
             "lus": len(lectures),
             "maximum": depot.MAX_DEPOTS,
             "fichiers": propose.get("fichiers") or [],
@@ -965,10 +1005,11 @@ async def deposer_cv(fichiers: list[UploadFile] = File(..., alias="fichier"),
                                 detail=souci.replace(chemin.name, nom, 1))
         lus.append((texte, nom))
 
-    for texte, nom in lus:
-        ok, message = file.deposer(texte, nom, session.utilisateur)
-        if not ok:
-            raise HTTPException(status_code=409, detail=message)
+    # Un seul lot : ses fichiers portent le meme numero, et l'ecran ne montre
+    # que les echecs de ce lot-la (voir `file.deposer_lot`).
+    ok, message = file.deposer_lot(lus, session.utilisateur)
+    if not ok:
+        raise HTTPException(status_code=409, detail=message)
 
     signes = sum(len(t) for t, _ in lus)
     return {"message": f"{len(lus)} CV en file de lecture", "signes": signes,

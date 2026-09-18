@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import json
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 from cvgen.adapters import llm as llm
@@ -179,7 +180,49 @@ def fusionne() -> dict:
     C'est ce que voit l'ecran de relecture, et ce qu'accepte le parcours. Un CV
     seul passe par le meme chemin : la fusion d'une liste d'un element rend cet
     element, plus les compteurs de sources.
+
+    `accepte_le` dit si CETTE proposition a deja ete versee : la date de la
+    derniere acceptation quand toutes les lectures la portent, None des qu'une
+    lecture ne l'a pas — un CV depose apres « C'est juste » attend a nouveau.
     """
     from cvgen.core.cv.fusion import fusionner
 
-    return fusionner(tous())
+    lectures = tous()
+    fusion = fusionner(lectures)
+    fusion["accepte_le"] = _acceptees_le(lectures)
+    return fusion
+
+
+def _acceptees_le(lectures: list[dict]) -> str | None:
+    dates = [str(l.get("accepte_le") or "") for l in lectures]
+    if not dates or not all(dates):
+        return None
+    return max(dates)
+
+
+def accepter() -> int:
+    """Marque chaque lecture comme acceptee. Rend le nombre marque.
+
+    LA TABLE `depot` EST VIDE POUR TOUT LE MONDE : les propositions vivent sur
+    le disque du locataire, et c'est la que l'acceptation se note aussi. Sans
+    cette marque, /profil disait « cette proposition attend » a quelqu'un qui
+    venait de cliquer « C'est juste » — et le parcours ramenait a la relecture
+    un CV deja range.
+    """
+    dossier = espace.depots()
+    if not dossier.exists():
+        return 0
+    quand = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    marques = 0
+    for chemin in sorted(dossier.glob("*.json")):
+        try:
+            lecture = json.loads(chemin.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue          # une proposition abimee n'a rien a accepter
+        if lecture.get("accepte_le"):
+            continue
+        lecture["accepte_le"] = quand
+        chemin.write_text(json.dumps(lecture, ensure_ascii=False, indent=1),
+                          encoding="utf-8")
+        marques += 1
+    return marques

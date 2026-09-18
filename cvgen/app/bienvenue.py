@@ -39,6 +39,7 @@ import json
 from datetime import datetime, timezone
 
 from cvgen.adapters import llm
+from cvgen.app import depot as _depot
 from cvgen.app import espace
 from cvgen.app import profile as _profil
 from cvgen.core.cv.entretien import (QUESTIONS_SCHEMA, etayes, schema_versement,
@@ -86,17 +87,33 @@ def _maintenant() -> str:
 # --------------------------------------------------------------------- l'etat
 
 
-def etat() -> dict:
+def etat(promouvoir: bool = True) -> dict:
     """Ou en est cette personne, et ce qui lui reste.
 
     Tolerant a une migration non appliquee : sans `etape_bienvenue`, on deduit
     l'etape du contenu. Un ecran ne doit pas devenir blanc parce qu'un `alter
     table` attend.
+
+    LA LECTURE FINIE PROMEUT « cv » EN « relecture », ICI ET PAS DANS LE
+    SCRIPT. Le worker lit le CV pendant que la page interroge ; quand la file
+    est vide, la page se recharge et rendait « cv » tel quel : un champ de
+    fichier vide apres une minute d'attente, et la personne croyait que rien ne
+    s'etait passe. La promotion vit cote serveur pour couvrir aussi « j'ai
+    ferme l'onglet et je reviens » — et elle s'ecrit, pour que la prochaine
+    lecture de l'etat la trouve sans relire le disque.
+
+    `promouvoir=False` quand l'etape vient d'etre DEMANDEE (« Deposer un autre
+    CV » depuis la relecture) : promouvoir dans la meme requete ecrivait « cv »
+    puis « relecture », et la reponse contredisait l'ecran. Le prochain
+    chargement de la page promeut, comme au retour apres un onglet ferme.
     """
     ligne = _profil.ligne()
     etape = str(ligne.get("etape_bienvenue") or "")
     if etape not in ETAPES:
         etape = _deduire(ligne)
+    if promouvoir and etape == "cv" and _lecture_a_relire():
+        etape = "relecture"
+        _enregistrer_tolerant({"etape_bienvenue": etape})
     return {
         "etape": etape,
         "indice": ETAPES.index(etape),
@@ -107,6 +124,12 @@ def etat() -> dict:
         "visite_faite": bool(ligne.get("visite_faite_le")),
         "profil": ligne,
     }
+
+
+def _lecture_a_relire() -> bool:
+    """Une proposition de depot existe et n'a pas encore ete acceptee."""
+    propose = _depot.fusionne()
+    return bool(propose.get("fichiers")) and not propose.get("accepte_le")
 
 
 def _deduire(ligne: dict) -> str:
@@ -194,7 +217,24 @@ def poser_identite(champs: dict) -> None:
     contenu["profile"] = bloc
 
     _profil.enregistrer({**identite, "contenu": contenu})
-    avancer("cv")
+    # DEPUIS PROFIL, UN COMPTE FINI NE RECULE PAS. L'identite s'edite apres le
+    # parcours ; avancer a « cv » ramenait l'etape en arriere pour quelqu'un
+    # qui avait tout termine.
+    if not ligne.get("bienvenue_finie_le"):
+        avancer("cv")
+
+
+def identite_actuelle() -> dict:
+    """Les six champs tels que la personne les a poses, pour les reafficher."""
+    ligne = _profil.ligne()
+    return {
+        "nom": str(ligne.get("nom") or ""),
+        "titre": str(ligne.get("titre") or ""),
+        "localisation": str(ligne.get("localisation") or ""),
+        "courriel": str(ligne.get("courriel") or ""),
+        "telephone": str(ligne.get("telephone") or ""),
+        "liens": [str(l) for l in (ligne.get("liens") or []) if str(l).strip()],
+    }
 
 
 # ------------------------------------------------------- 2 et 3. le CV et sa relecture
@@ -290,9 +330,63 @@ def accepter_depot(propose: dict) -> dict:
 
     _profil.enregistrer({"contenu": contenu})
     ouvertes = ouvrir_questions(propose.get("a_confirmer") or [], sujet="depot")
+    # Le depot est marque accepte : /profil peut le dire, et `etat()` ne
+    # ramene plus a la relecture ce qui est deja range.
+    _depot.accepter()
     avancer("discussion")
     return {"experiences": len(experiences), "projets": len(projets),
             "chiffres": len(chiffres), "questions": ouvertes}
+
+
+def echecs_de_lecture(instant: dict) -> list[dict]:
+    """Les lectures de CV qui ont echoue DANS LE DEPOT EN COURS.
+
+    `instant` est `file.instantane()` : ce qui attend, ce qui tourne, et
+    l'historique le plus recent d'abord. Chaque travail porte le `lot` de son
+    depot (le numero du premier fichier du lot, voir `file.deposer_lot`). Le
+    lot en cours est celui de ce qui attend ou tourne s'il y a quelque chose,
+    sinon celui de la derniere lecture notee. Ne comptent que les echecs de CE
+    lot ; un echec de generation n'est pas un echec de lecture ; un meme
+    fichier ne se compte qu'une fois.
+
+    POURQUOI LE LOT ET PAS « DEPUIS LA DERNIERE REUSSIE ». Deux histoires se
+    ressemblaient et se confondaient : un scan corrige et redepose (l'ancien
+    echec n'a plus rien a dire, et le montrer pendant que le bon fichier est
+    lu faisait redeposer, donc lire et payer deux fois), et un lot de deux ou
+    le scan echoue avant que le DOCX soit lu (l'echec doit rester visible,
+    sinon la relecture s'ouvre sur un seul CV et rien ne dit que l'autre a
+    ete perdu). Une entree sans `lot` est son propre lot.
+
+    SANS CA, UN SCAN SANS TEXTE SE VOYAIT DOUZE MINUTES PLUS TARD : le script
+    interrogeait « la file est-elle vide » et rien ne lui disait qu'elle
+    s'etait videe sur un echec.
+    """
+    def _lot(entree: dict) -> int:
+        return int(entree.get("lot") or entree.get("id") or 0)
+
+    en_cours = [*(instant.get("attente") or []),
+                *([instant["actif"]] if instant.get("actif") else [])]
+    depots = [e for e in en_cours if e.get("type") == "depot"]
+    recents = [e for e in (instant.get("recents") or []) if e.get("type") == "depot"]
+    if depots:
+        lot = _lot(depots[0])
+    elif recents:
+        lot = _lot(recents[0])
+    else:
+        return []
+    echecs, vus = [], set()
+    for entree in recents:
+        if entree.get("ok"):
+            continue
+        if _lot(entree) != lot:
+            continue
+        fichier = str(entree.get("libelle") or "cv")
+        if fichier in vus:
+            continue
+        vus.add(fichier)
+        echecs.append({"fichier": fichier,
+                       "motif": str(entree.get("erreur") or "lecture impossible")})
+    return echecs
 
 
 def _cle_lisible(nom: str) -> str:
@@ -364,6 +458,22 @@ def questions_par_genre(limite_par_genre: int = 12) -> list[dict]:
             groupes.append({"genre": genre, "titre": titre, "mot": mot,
                             "questions": ouvertes})
     return groupes
+
+
+def groupes_pour_le_parcours(limite: int = 12) -> list[dict]:
+    """Le seul genre qui a sa place dans l'accueil : `profil`.
+
+    MEME FORME QUE `questions_par_genre`, PARCE QUE C'EST LE MEME GABARIT.
+    `_questions.html` boucle sur `groupes` ; la route du parcours lui passait
+    une liste plate sous un autre nom, et le volet Discussion n'a jamais
+    affiche une question. Les questions nees d'une offre restent sur Profil :
+    un compte qui n'a encore vu aucune offre n'en a pas.
+    """
+    titre, mot = GENRES["profil"]
+    ouvertes = questions_ouvertes(limite=limite, genre="profil")
+    if not ouvertes:
+        return []
+    return [{"genre": "profil", "titre": titre, "mot": mot, "questions": ouvertes}]
 
 
 def combien_ouvertes() -> int:
@@ -674,7 +784,8 @@ def poser_cible(champs: dict) -> None:
         "plafond": objet.plafond,
     }
 
-    contenu = dict(_profil.ligne().get("contenu") or {})
+    ligne = _profil.ligne()
+    contenu = dict(ligne.get("contenu") or {})
     veille = dict(contenu.get("veille") or {})
     titres = [str(t).strip() for t in (champs.get("titres") or []) if str(t).strip()]
     if titres:
@@ -686,7 +797,10 @@ def poser_cible(champs: dict) -> None:
         contenu["veille"] = veille
 
     _profil.enregistrer({"cible": donnees, "contenu": contenu})
-    avancer("fini")
+    # Depuis Profil, un compte fini reprend sa cible sans que la date de fin
+    # du parcours ne soit reecrite.
+    if not ligne.get("bienvenue_finie_le"):
+        avancer("fini")
 
 
 def cible_actuelle() -> dict:
@@ -696,10 +810,17 @@ def cible_actuelle() -> dict:
     affiches sont alors ceux du bareme generique, et il vaut mieux le dire que
     de les faire passer pour un choix.
     """
-    from cvgen.core.cv.cible import DEFAUT
+    from cvgen.core.cv.cible import DEFAUT, Cible
 
-    objet = _profil.cible()
+    ligne = _profil.ligne()
+    objet = Cible.depuis(ligne.get("cible"))
     rendu = objet.en_dict()
     if objet is DEFAUT:
         rendu["defaut"] = True
+    # Les intitules et le lieu de la veille vont avec la cible : c'est le meme
+    # formulaire qui les pose, et le meme ecran qui les reprend.
+    veille = (ligne.get("contenu") or {}).get("veille") or {}
+    rendu["titres"] = [str(t) for t in (veille.get("titres_recherches") or [])]
+    lieux = veille.get("lieux_acceptes") or []
+    rendu["lieu"] = str(lieux[0]) if lieux else ""
     return rendu

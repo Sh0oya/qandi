@@ -54,7 +54,14 @@
     this.zoneVerse = socle.querySelector("[data-verse]");
     this.brancher();
     var garde = relire();
-    if (garde) this.montrerLeVersement(garde, true);
+    // UN COMPTE RENDU QUI NE SE RELIT PAS S'OUBLIE, IL NE TUE PAS LA PAGE.
+    // Sans atelier.js charge, `avis()` levait ici, dans le constructeur, et
+    // tout le script du parcours mourait avec : page blanche sous la barre,
+    // a chaque rechargement, tant que sessionStorage gardait la memoire.
+    if (garde) {
+      try { this.montrerLeVersement(garde, true); }
+      catch (e) { oublier(); }
+    }
   }
 
   Discussion.prototype.patienter = function (texte) {

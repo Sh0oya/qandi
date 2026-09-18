@@ -15,16 +15,59 @@
   UN SEUL CHIFFRE CHANGE DE COULEUR SELON SA VALEUR, et c'est voulu : « sans
   citation » passe en terre des qu'il depasse zero. C'est le seul nombre de la page
   qui demande une action.
+
+  TROIS CHOSES VIVENT HORS DE LA BRANCHE « il y a un depot » : l'identite, la
+  cible et les questions. Un compte sans CV doit pouvoir repondre a une question
+  (le badge de l'en-tete et « Repondre » de l'accueil menent ici), se corriger,
+  et se voir — pas lire « Profil sans nom » juste apres avoir tape son nom.
 #}
 
 {% block contenu %}
 <div class="profil">
 
-  {% if not propose %}
+  <div class="profil__entete">
+    <h1>Profil</h1>
+    {% if propose.fichiers %}
+      <p class="profil__mot">Rapproché depuis <strong>{{ lus }} document{{ 's' if lus > 1 }}</strong>
+         sur {{ maximum }} possibles{% if fichier %} — <span class="mono doux">{{ fichier }}</span>{% endif %}.</p>
+      {% if propose.accepte_le %}
+        <p class="profil__mot">
+          Ce que ton CV contient, tel qu’il a été lu, et
+          <b>rangé dans ton profil le {{ accepte_le }}</b>. Les réponses que tu donnes
+          ci-dessous s’y ajoutent.
+        </p>
+      {% else %}
+        <p class="profil__mot">
+          Ce qu’un CV déposé contient, tel qu’il a été lu. <b>Rien n’est encore
+          enregistré</b>&nbsp;: tu relis, tu gardes ce qui est juste.
+        </p>
+      {% endif %}
+    {% else %}
+      <p class="profil__mot">
+        Ce que Qandi sait de toi, et ce qu’il te reste à lui dire.
+      </p>
+    {% endif %}
+  </div>
+
+  {% if not propose.fichiers %}
     {# ------------------------------------------------------------ rien encore #}
+    {#
+      `{% if not propose %}` ne se declenchait jamais : `depot.fusionne()` rend
+      toujours un dict. La personne voyait « Profil sans nom », « Lu depuis »
+      suivi de rien, et un sceau vert sur rien du tout.
+    #}
     <section class="panneau profil__accueil">
+      <div class="bandeau">
+        <h2>{{ identite.nom or "Ton profil" }}</h2>
+        {% if identite.titre %}<p>{{ identite.titre }}</p>{% endif %}
+      </div>
       <div class="panneau__corps">
-        <h1>Ton profil n’a pas encore de source</h1>
+        {%- set bouts = [] -%}
+        {%- if identite.localisation %}{% set _ = bouts.append(identite.localisation) %}{% endif -%}
+        {%- if identite.courriel %}{% set _ = bouts.append(identite.courriel) %}{% endif -%}
+        {%- if identite.telephone %}{% set _ = bouts.append(identite.telephone) %}{% endif -%}
+        {% if bouts %}<p class="profil__contact mono doux">{{ bouts | join('  ·  ') }}</p>{% endif %}
+        <h3 style="margin-top:18px">Ton profil n’a pas encore de source</h3>
         <p class="profil__mot">
           Dépose un CV : Qandi le lit et propose des expériences, des chiffres et des
           technologies — chacun accompagné de <b>la phrase exacte du document dont il
@@ -47,22 +90,15 @@
        un document, pas un titre de page — elle vit donc dans un panneau comme
        le reste, et non en gros au-dessus.
     #}
-    <div class="profil__entete">
-      <h1>Profil</h1>
-      {% if lus %}
-        <p class="profil__mot">Rapproché depuis <strong>{{ lus }} document{{ 's' if lus > 1 }}</strong>
-           sur {{ maximum }} possibles{% if fichier %} — <span class="mono doux">{{ fichier }}</span>{% endif %}.</p>
-      {% endif %}
-      <p class="profil__mot">
-        Ce qu’un CV déposé contient, tel qu’il a été lu. <b>Rien n’est encore
-        enregistré</b> : tu relis, tu gardes ce qui est juste.
-      </p>
-    </div>
-
-    <section class="panneau" aria-labelledby="t-identite">
+    <section class="panneau" aria-labelledby="t-releve">
       <div class="bandeau">
-        <h2 id="t-identite">{{ propose.identite.nom or "Profil sans nom" }}</h2>
-        {% if propose.identite.titre %}<p>{{ propose.identite.titre }}</p>{% endif %}
+        {#
+          CE QUE LA PERSONNE A ECRIT PASSE AVANT CE QUE LE MODELE A LU : l'identite
+          posee est celle qui s'imprime en haut du CV. Dans l'autre ordre, corriger
+          son nom depuis « Qui tu es » changeait le champ et pas l'en-tete.
+        #}
+        <h2 id="t-releve">{{ identite.nom or propose.identite.nom or "Profil sans nom" }}</h2>
+        {% if identite.titre or propose.identite.titre %}<p>{{ identite.titre or propose.identite.titre }}</p>{% endif %}
       </div>
       <div class="panneau__corps profil__carte">
         <div class="profil__qui">
@@ -88,9 +124,9 @@
             <dt>chiffre{{ 's' if propose.chiffres | length > 1 }}</dt>
             <dd>{{ propose.chiffres | length }}</dd>
           </div>
-          <div class="releve__case{{ ' releve__case--attente' if questions }}">
-            <dt>question{{ 's' if questions | length > 1 }}</dt>
-            <dd>{{ questions | length }}</dd>
+          <div class="releve__case{{ ' releve__case--attente' if ouvertes }}">
+            <dt>question{{ 's' if ouvertes > 1 }}</dt>
+            <dd>{{ ouvertes }}</dd>
           </div>
           {# Le seul chiffre dont la couleur depend de la valeur. Zero est une bonne
              nouvelle et se dit en avocat ; au-dela, c'est une action a mener. #}
@@ -120,78 +156,183 @@
           </ul>
         </div>
       </section>
-    {% else %}
+    {% elif propose.experiences or propose.projets or propose.chiffres
+          or propose.formation or propose.langues or propose.certifications %}
+      {# Le sceau ne s'affiche que s'il y a des elements sous lui. #}
       <p class="profil__sceau">
         <span aria-hidden="true">✓</span>
         Chaque élément ci-dessous a été retrouvé mot pour mot dans le document.
       </p>
     {% endif %}
+  {% endif %}
 
-    {# ------------------------------------------------------------- les questions #}
-    {#
-      LES QUESTIONS SONT ICI, ET ON PEUT Y REPONDRE. Elles etaient affichees en
-      liste, sans champ : 99 attendaient en base, et rien dans l'interface ne
-      permettait d'en traiter une seule. Elles naissent de deux sources et ne
-      s'arretent jamais — `a_confirmer` a chaque depot, `missing_info` a chaque
-      generation.
-    #}
-    {#
-      LE PANNEAU NE DISPARAIT PAS QUAND IL EST VIDE. Il etait conditionne aux
-      questions ouvertes : plus de question, plus de panneau — donc plus de
-      bouton pour en demander d'autres ni pour ranger ce qui attend. L'ecran
-      devenait une impasse au moment precis ou la personne venait de tout
-      traiter, c'est-a-dire au moment ou elle avait le mieux travaille.
-    #}
-    <section class="panneau" aria-labelledby="t-questions">
-      <div class="bandeau bandeau--turquoise">
-        <h2 id="t-questions">
-          {%- if ouvertes %}{{ ouvertes }} question{{ 's' if ouvertes > 1 }} en attente
-          {%- else %}Aucune question en attente{% endif %}
-        </h2>
-        <p>Chaque réponse rejoint ton profil avec la citation qui la prouve.
-           Ce qu’elle ne prouve pas n’entre pas.</p>
-      </div>
-      <div class="panneau__corps">
-        {% if groupes %}
-          {% include "_questions.html" with context %}
-        {% else %}
-          {#
-            Le socle `data-discussion` existe meme sans question : c'est lui que
-            le script accroche, et c'est la que le compte rendu de rangement
-            s'affiche. Sans lui, le bouton « Ranger » n'aurait nulle part ou
-            rendre son resultat.
-          #}
-          <div class="questions" data-discussion>
-            <p class="questions__mot" style="margin:0">
-              Tu as répondu à tout ce qui attendait. Le modèle peut relire ton
-              profil et voir ce qui manque encore&nbsp;; chaque CV rédigé en
-              soulèvera d’autres au passage.
-            </p>
-            <div class="attente" data-attente hidden>
-              <span class="attente__point"></span>
-              <span data-attente-mot>préparation…</span>
-            </div>
-            <div data-verse></div>
+  {# ------------------------------------------------------------- les questions #}
+  {#
+    LES QUESTIONS SONT ICI, ET ON PEUT Y REPONDRE. Elles etaient affichees en
+    liste, sans champ : 99 attendaient en base, et rien dans l'interface ne
+    permettait d'en traiter une seule. Elles naissent de deux sources et ne
+    s'arretent jamais — `a_confirmer` a chaque depot, `missing_info` a chaque
+    generation.
+  #}
+  {#
+    LE PANNEAU NE DISPARAIT PAS QUAND IL EST VIDE. Il etait conditionne aux
+    questions ouvertes : plus de question, plus de panneau — donc plus de
+    bouton pour en demander d'autres ni pour ranger ce qui attend. L'ecran
+    devenait une impasse au moment precis ou la personne venait de tout
+    traiter, c'est-a-dire au moment ou elle avait le mieux travaille.
+  #}
+  <section class="panneau" aria-labelledby="t-questions">
+    <div class="bandeau bandeau--turquoise">
+      <h2 id="t-questions">
+        {%- if ouvertes %}{{ ouvertes }} question{{ 's' if ouvertes > 1 }} en attente
+        {%- else %}Aucune question en attente{% endif %}
+      </h2>
+      <p>Chaque réponse rejoint ton profil avec la citation qui la prouve.
+         Ce qu’elle ne prouve pas n’entre pas.</p>
+    </div>
+    <div class="panneau__corps">
+      {% if groupes %}
+        {% include "_questions.html" with context %}
+      {% else %}
+        {#
+          Le socle `data-discussion` existe meme sans question : c'est lui que
+          le script accroche, et c'est la que le compte rendu de rangement
+          s'affiche. Sans lui, le bouton « Ranger » n'aurait nulle part ou
+          rendre son resultat.
+        #}
+        <div class="questions" data-discussion>
+          <p class="questions__mot" style="margin:0">
+            Tu as répondu à tout ce qui attendait. Le modèle peut relire ton
+            profil et voir ce qui manque encore&nbsp;; chaque CV rédigé en
+            soulèvera d’autres au passage.
+          </p>
+          <div class="attente" data-attente hidden>
+            <span class="attente__point"></span>
+            <span data-attente-mot>préparation…</span>
           </div>
-        {% endif %}
+          <div data-verse></div>
+        </div>
+      {% endif %}
 
-        <div class="profil__actions">
-          <button type="button" class="discret" data-agir="plus-de-questions">
-            Demander d’autres questions
-          </button>
-          {#
-            `data-attente` porte le compte au chargement ; le script le tient à
-            jour ensuite. Le libellé est écrit par le script dès le départ, pour
-            qu’il n’existe qu’un seul endroit où cette phrase se compose.
-          #}
-          <button type="button" class="btn btn--plein" data-agir="verser"
-                  data-attente="{{ a_verser | length }}" disabled>
-            Ranger {{ a_verser | length }} réponse{{ 's' if a_verser | length > 1 }} dans mon profil
-          </button>
+      <div class="profil__actions">
+        <button type="button" class="discret" data-agir="plus-de-questions">
+          Demander d’autres questions
+        </button>
+        {#
+          `data-attente` porte le compte au chargement ; le script le tient à
+          jour ensuite. Le libellé est écrit par le script dès le départ, pour
+          qu’il n’existe qu’un seul endroit où cette phrase se compose.
+        #}
+        <button type="button" class="btn btn--plein" data-agir="verser"
+                data-attente="{{ a_verser | length }}" disabled>
+          Ranger {{ a_verser | length }} réponse{{ 's' if a_verser | length > 1 }} dans mon profil
+        </button>
+      </div>
+    </div>
+  </section>
+
+  {# ------------------------------------------------- qui tu es, ou tu vas #}
+  {#
+    LE PARCOURS PROMETTAIT « TOUT SE REPREND DEPUIS REGLAGES », ET C'ETAIT
+    FAUX : ni l'identite ni la cible n'etaient modifiables ensuite. Les deux
+    panneaux reprennent la grille du parcours (feuille commune) et postent sur
+    les routes qui existaient deja.
+  #}
+  <section class="panneau" aria-labelledby="t-qui">
+    <div class="bandeau bandeau--avocat">
+      <h2 id="t-qui">Qui tu es</h2>
+      <p>Ce qui s’imprime en haut de chaque CV.</p>
+    </div>
+    <div class="panneau__corps">
+      <div class="grille">
+        <div class="pleine">
+          <label class="libelle" for="nom">Nom et prénom</label>
+          <span class="champ"><input id="nom" autocomplete="name"
+                 value="{{ identite.nom }}" placeholder="Camille Durand"></span>
+        </div>
+        <div class="pleine">
+          <label class="libelle" for="titre">Ce que tu cherches, en une ligne</label>
+          <span class="champ"><input id="titre" value="{{ identite.titre }}"
+                 placeholder="Alternance data & IA, septembre 2026"></span>
+          <p class="aide">Pas ton titre actuel&nbsp;: celui que tu vises. C’est lui qui
+             sert d’accroche quand l’offre ne dit rien de précis.</p>
+        </div>
+        <div>
+          <label class="libelle" for="localisation">Où tu es</label>
+          <span class="champ"><input id="localisation"
+                 value="{{ identite.localisation }}" placeholder="Paris, France"></span>
+        </div>
+        <div>
+          <label class="libelle" for="telephone">Téléphone</label>
+          <span class="champ"><input id="telephone" type="tel" autocomplete="tel"
+                 value="{{ identite.telephone }}" placeholder="+33 6 12 34 56 78"></span>
+        </div>
+        <div class="pleine">
+          <label class="libelle" for="courriel">Adresse à mettre sur le CV</label>
+          <span class="champ"><input id="courriel" type="email" autocomplete="email"
+                 value="{{ identite.courriel or moi.courriel }}"></span>
+        </div>
+        <div class="pleine">
+          <label class="libelle" for="liens">Liens, séparés par un espace</label>
+          <span class="champ"><input id="liens" value="{{ identite.liens | join(' ') }}"
+                 placeholder="linkedin.com/in/… github.com/…"></span>
+          <p class="aide">LinkedIn et GitHub sont reconnus automatiquement.</p>
         </div>
       </div>
-    </section>
+      <div class="profil__actions">
+        <span></span>
+        <button type="button" class="btn btn--plein" data-agir="identite">Enregistrer</button>
+      </div>
+    </div>
+  </section>
 
+  <section class="panneau" aria-labelledby="t-ou">
+    <div class="bandeau bandeau--moutarde">
+      <h2 id="t-ou">Où tu veux aller</h2>
+      <p>
+        {% if cible.defaut %}
+          Tu n’as pas encore dit vers quoi&nbsp;: les offres sont notées sur un barème
+          générique. Le dire ici change la note de trajectoire de chaque offre.
+        {% else %}
+          C’est contre cette cible que chaque offre reçoit sa note de trajectoire.
+        {% endif %}
+      </p>
+    </div>
+    <div class="panneau__corps">
+      <div class="grille">
+        <div class="pleine">
+          <label class="libelle" for="role">Le poste que tu vises</label>
+          <span class="champ"><input id="role"
+                 value="{{ '' if cible.defaut else cible.role }}"
+                 placeholder="Forward Deployed Engineer"></span>
+          <p class="aide">Pas forcément atteignable tout de suite. C’est la direction,
+             pas la prochaine étape.</p>
+        </div>
+        <div>
+          <label class="libelle" for="horizon">À quelle échéance</label>
+          <span class="champ"><input id="horizon"
+                 value="{{ '' if cible.defaut else cible.horizon }}" placeholder="deux ans"></span>
+        </div>
+        <div>
+          <label class="libelle" for="lieu">Où tu cherches</label>
+          <span class="champ"><input id="lieu" value="{{ cible.lieu }}"
+                 placeholder="Île-de-France"></span>
+        </div>
+        <div class="pleine">
+          <label class="libelle" for="titres">Les intitulés que tu vises, séparés par des virgules</label>
+          <span class="champ"><input id="titres" value="{{ cible.titres | join(', ') }}"
+                 placeholder="data analyst, analyste IA, business analyst"></span>
+          <p class="aide">Ce sont eux qui deviennent les requêtes de la veille.</p>
+        </div>
+      </div>
+      <div class="profil__actions">
+        <span></span>
+        <button type="button" class="btn btn--plein" data-agir="cible">Enregistrer</button>
+      </div>
+    </div>
+  </section>
+
+  {% if propose.fichiers %}
     {# ----------------------------------------------------------- les experiences #}
     {% if propose.experiences %}
       <section class="panneau">
@@ -304,10 +445,15 @@
     {% endif %}
 
     <p class="profil__pied doux">
-      Cette proposition attend. Pour en déposer une autre,
-      <a href="/reglages">reviens dans Réglages</a>.
+      {% if propose.accepte_le %}
+        Cette lecture est rangée dans ton profil depuis le {{ accepte_le }}. Pour déposer
+        un autre CV, <a href="/reglages">reviens dans Réglages</a>.
+      {% else %}
+        Cette proposition attend d’être confirmée depuis le
+        <a href="/bienvenue">parcours d’accueil</a>. Pour en déposer une autre,
+        <a href="/reglages">reviens dans Réglages</a>.
+      {% endif %}
     </p>
-
   {% endif %}
 </div>
 {% endblock %}

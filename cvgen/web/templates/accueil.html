@@ -159,7 +159,12 @@
   {# ------------------------------------------------- les compteurs ------- #}
   {#  L'avocat s'epaissit d'une etape a l'autre : rien, pale, moyen. Le
       quatrieme compteur n'est pas une etape mais une file d'attente, donc
-      moutarde et non avocat.                                                 #}
+      moutarde et non avocat.
+
+      RIEN DE TOUT CA QUAND RIEN N'EST SUIVI. La visite dit « pas de compteur a
+      zero, pas de graphique decoratif » : au-dessus de quatre zeros et d'un
+      entonnoir vide, le mot contredisait l'ecran. La phrase d'etat suffit.   #}
+  {% if comptes.total %}
   <section class="compteurs" aria-label="L’état du tableau">
     <div class="compteur compteur--anneau">
       <span class="compteur__n">{{ comptes.reperee }}</span>
@@ -175,9 +180,12 @@
     </div>
     <div class="compteur compteur--attente">
       <span class="compteur__n">{{ comptes.a_rediger }}</span>
-      <span class="compteur__l">En cours de rédaction</span>
+      {# « Sans CV », comme sur Suivre : il compte les candidatures sans
+         document, pas une redaction qui tournerait. #}
+      <span class="compteur__l">Sans CV</span>
     </div>
   </section>
+  {% endif %}
 
   <div class="deux">
 
@@ -268,7 +276,7 @@
           <p>Où sont les candidatures, étape par étape.</p>
         </div>
         <div class="panneau__corps">
-          {% if entonnoir %}
+          {% if entonnoir and comptes.total %}
             {#  L'echelle ne descend pas a zero : un aria-valuemax de 0 ne veut
                 rien dire, et un tableau vide reste un tableau lisible.       #}
             {% set haut = entonnoir | map(attribute='valeur') | max %}

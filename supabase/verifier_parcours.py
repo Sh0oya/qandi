@@ -292,13 +292,31 @@ def main() -> int:
             # --------------------------------------------- 3. la relecture
             j.etape("3. Ce qu'on a lu, et d'ou ca sort")
             code, page = vu.demander("/bienvenue", entetes={"Accept": "text/html"})
-            j.ok("l'ecran de relecture s'affiche", code == 200 and "lu__cite" in page,
-                 "chaque ligne porte sa citation")
+            # TOUS LES VOLETS SONT DANS LE HTML : « lu__cite est dans la page »
+            # etait vrai quel que soit le volet ouvert. Ce qui compte, c'est
+            # l'etape que la page OUVRE — la lecture finie devait ramener sur
+            # un volet CV vide, et ce test ne le voyait pas.
+            j.ok("la page s'ouvre sur la relecture, pas sur le volet CV",
+                 code == 200 and _etape_ouverte(page) == "relecture",
+                 f"data-etape={_etape_ouverte(page)!r}")
+            j.ok("chaque ligne porte sa citation", "lu__cite" in page)
+            j.ok("les realisations lues sont montrees avant d'entrer",
+                 'class="lu__sous"' in page or lecture.get("experiences", 0) == 0)
 
             # `json_corps={}` et pas rien : sans corps, le client emet un GET,
             # et la route ne repond qu'au POST.
             code, accepte = vu.json("/api/bienvenue/accepter", json_corps={})
             j.ok("proposition acceptee", code == 200, json.dumps(accepte)[:110])
+
+            # Les questions que le depot vient d'ouvrir sont DANS LE VOLET.
+            code, page = vu.demander("/bienvenue", entetes={"Accept": "text/html"})
+            du_depot = _identifiants(page)
+            j.ok("la page s'ouvre sur la discussion",
+                 _etape_ouverte(page) == "discussion", f"data-etape={_etape_ouverte(page)!r}")
+            j.ok("les questions du depot s'affichent dans le volet, avec un champ",
+                 (bool(du_depot) and 'data-agir="repondre"' in page)
+                 or not accepte.get("questions"),
+                 f"{len(du_depot)} question(s) pour {accepte.get('questions')} ouverte(s)")
 
         # ---------------------------------------------------- 4. discussion
         j.etape("4. Ce que ton CV ne dit pas — le modele demande")
@@ -319,6 +337,11 @@ def main() -> int:
         j.ok("elles s'affichent sur Profil, avec un champ pour repondre",
              bool(ouvertes) and 'data-agir="repondre"' in page,
              f"{len(ouvertes)} question(s)")
+        code, page = vu.demander("/bienvenue", entetes={"Accept": "text/html"})
+        dans_le_volet = _identifiants(page)
+        j.ok("et dans le volet Discussion du parcours",
+             bool(dans_le_volet) and 'data-agir="repondre"' in page,
+             f"{len(dans_le_volet)} question(s) sur /bienvenue")
 
         if ouvertes:
             honnete = ("Chez Concilium j'ai construit le pipeline de reporting mensuel : "
@@ -456,6 +479,14 @@ def _identifiants(page: str) -> list[str]:
     import re
 
     return re.findall(r'data-question="([0-9a-f-]{36})"', page)
+
+
+def _etape_ouverte(page: str) -> str:
+    """L'etape que le parcours ouvre : celle de `#parcours`, pas d'un volet."""
+    import re
+
+    trouve = re.search(r'id="parcours"\s+data-etape="([a-z]+)"', page)
+    return trouve.group(1) if trouve else ""
 
 
 def _ligne(service, utilisateur: str) -> dict:

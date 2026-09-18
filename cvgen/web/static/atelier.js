@@ -119,6 +119,9 @@
 
   window.Atelier = window.Atelier || {};
   window.Atelier.avis = avis;
+  // Le retour aussi : la page Profil enregistre l'identite et la cible sans
+  // recharger, et un succes qui ne se dit nulle part ressemble a rien.
+  window.Atelier.retour = retour;
 
   /* ------------------------------------------------------------- le reseau
 

@@ -114,13 +114,19 @@ class File:
                 raise ValueError("ce compte est supprimé, rien ne peut plus être mis en file")
             self.compteur += 1
             ident = self.compteur
+            # `lot` : les fichiers d'un meme depot portent le meme numero (celui
+            # du premier). Un travail seul est son propre lot. C'est ce qui
+            # permet de dire « ce qui a echoue DANS CE depot », et pas « depuis
+            # la derniere lecture reussie » — voir `bienvenue.echecs_de_lecture`.
+            lot = int(charge.get("lot") or ident)
             self.attente.append({
                 "id": ident,
+                "lot": lot,
                 "utilisateur": utilisateur,
                 "type": charge.get("type") or "generation",
                 "libelle": (charge.get("titre") or charge.get("url") or "offre")[:110],
             })
-        self.jobs.put({**charge, "id": ident, "utilisateur": utilisateur})
+        self.jobs.put({**charge, "id": ident, "lot": lot, "utilisateur": utilisateur})
         return ident
 
     def _demarrer(self, job: dict) -> None:
@@ -128,6 +134,7 @@ class File:
             self.attente = [a for a in self.attente if a["id"] != job["id"]]
             self.actif = {
                 "id": job["id"],
+                "lot": int(job.get("lot") or job["id"]),
                 "utilisateur": job.get("utilisateur", ""),
                 "type": job.get("type") or "generation",
                 "libelle": (job.get("titre") or job.get("url") or "offre")[:110],
@@ -328,7 +335,8 @@ class File:
             dire(f"  job {job['id']} | OK {experiences} experience(s), "
                  f"{questions} question(s), {douteux} non etaye(s)")
             self._noter({
-                "id": job["id"], "ok": True, "type": "depot",
+                "id": job["id"], "lot": int(job.get("lot") or job["id"]),
+                "ok": True, "type": "depot",
                 # `resume` existe parce que l'accueil lisait entreprise/intitule/note
                 # sur TOUTE entree reussie : un depot s'y serait affiche
                 # « None — None · None/100 ».
@@ -339,7 +347,8 @@ class File:
         except Exception as exc:  # noqa: BLE001 — le worker ne meurt jamais
             premiere = str(exc).splitlines()[0] if str(exc) else exc.__class__.__name__
             dire(f"  job {job['id']} | ECHEC : {premiere}")
-            self._noter({"id": job["id"], "ok": False, "type": "depot",
+            self._noter({"id": job["id"], "lot": int(job.get("lot") or job["id"]),
+                         "ok": False, "type": "depot",
                          "erreur": premiere, "libelle": nom[:70]}, utilisateur)
         finally:
             self._finir()
@@ -428,12 +437,28 @@ class File:
         arrive. Refuser d'y entrer ne serialisait rien de plus, ca empechait
         seulement de faire la queue.
         """
-        try:
-            ident = self.ajouter({"type": "depot", "texte": texte, "titre": nom,
-                                  "url": "", "utilisateur": utilisateur})
-        except ValueError as exc:                  # compte supprime entre-temps
-            return False, str(exc)
-        return True, f"CV en file (n° {ident})"
+        return self.deposer_lot([(texte, nom)], utilisateur)
+
+    def deposer_lot(self, fichiers: list[tuple[str, str]], utilisateur: str) -> tuple[bool, str]:
+        """Met un lot de CV en file, tous marques du meme `lot`.
+
+        LE LOT EST LA FRONTIERE DES ECHECS. « Ce qui a echoue depuis la derniere
+        lecture reussie » melangeait deux histoires : un scan corrige et
+        redepose (l'ancien echec n'a plus rien a dire) et un lot de deux ou le
+        scan echoue avant que le DOCX soit lu (l'echec doit rester). Le numero
+        de lot — celui du premier fichier — tranche : un nouveau depot est un
+        nouveau lot, et l'ecran ne montre que les echecs du lot en cours.
+        """
+        lot: int | None = None
+        for texte, nom in fichiers:
+            try:
+                ident = self.ajouter({"type": "depot", "texte": texte, "titre": nom,
+                                      "url": "", "utilisateur": utilisateur,
+                                      "lot": lot})
+            except ValueError as exc:              # compte supprime entre-temps
+                return False, str(exc)
+            lot = lot or ident
+        return True, f"{len(fichiers)} CV en file (lot n° {lot})"
 
     # ------------------------------------------------------------ la veille
 
