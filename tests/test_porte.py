@@ -74,10 +74,10 @@ class PagePublique(SocleDeLaPorte):
         self.assertNotIn("par mois", r.text)
         self.assertIn('class="pied"', r.text)
 
-    def test_la_racine_connectee_envoie_au_tableau_ou_au_parcours(self):
+    def test_la_racine_connectee_envoie_a_l_accueil_ou_au_parcours(self):
         r = self._page("/", self.client)
         self.assertEqual(r.status_code, 303)
-        self.assertEqual(r.headers["location"], "/suivre")
+        self.assertEqual(r.headers["location"], "/accueil")
         _, neuf = self._neuf()
         r = self._page("/", neuf)
         self.assertEqual(r.status_code, 303)
@@ -515,8 +515,10 @@ class PiedEtPagesLegales(SocleDeLaPorte):
                 self.assertIn('class="chantier"', r.text)
         confidentialite = self._page("/confidentialite").text
         for fait in ("Anthropic", "France Travail", "Supabase", "120", "trente jours",
-                     "qandi_session", "Google Fonts"):
+                     "qandi_session", "servies par Qandi"):
             self.assertIn(fait, confidentialite)
+        # Les polices sont auto-hebergees : la page ne nomme plus Google.
+        self.assertNotIn("Google Fonts", confidentialite)
         # Ce que seul l'auteur sait reste entre crochets, en terre.
         for crochet in ("[Éditeur", "[Région du projet Supabase]"):
             self.assertIn(crochet, confidentialite)

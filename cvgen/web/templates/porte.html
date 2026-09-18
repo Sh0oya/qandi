@@ -1,28 +1,9 @@
 <!doctype html>
 <html lang="fr" data-theme="clair">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  {% include "_tete.html" %}
   <title>Qandi — un CV et une lettre pour chaque offre, sans rien inventer</title>
   <meta name="description" content="Qandi transforme une offre d’emploi en un CV et une lettre adaptés à cette offre, note l’offre sur deux axes, et suit la candidature jusqu’à sa réponse. Il n’invente jamais rien sur toi.">
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='15' fill='%23456135'/><text x='16' y='23' font-size='20' font-family='Georgia,serif' fill='%23f4f0e2' text-anchor='middle'>Q</text></svg>">
-  {# Le jeton d'un lien de courriel vit dans l'URL de /reinitialiser, et les
-     polices viennent encore de Google : aucun referrer ne sort d'ici, quel que
-     soit le reglage du navigateur — jusqu'a ce qu'elles soient auto-hebergees. #}
-  <meta name="referrer" content="same-origin">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&family=Hanken+Grotesk:wght@400;500;600&family=DM+Mono:wght@400;500&display=swap">
-  <link rel="stylesheet" href="/static/atelier.css">
-  <link rel="stylesheet" href="/static/mise-en-page.css">
-  <script>
-    (function () {
-      try {
-        var t = localStorage.getItem("qandi-theme");
-        document.documentElement.dataset.theme = t === "sombre" ? "sombre" : "clair";
-      } catch (e) { /* navigation privee : on reste en clair */ }
-    })();
-  </script>
 </head>
 <body>
 

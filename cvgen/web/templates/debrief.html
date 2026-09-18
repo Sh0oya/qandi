@@ -70,7 +70,7 @@
            display: flex; flex-direction: column; gap: 11px; }
   .liste li { display: flex; gap: 11px; font-size: 14.5px; line-height: 1.55; }
   .signe { flex: 0 0 12px; font-family: var(--mono); font-size: 14px; line-height: 1.55; }
-  .signe--turquoise { color: var(--avocat-fonce); }
+  .signe--turquoise { color: var(--turquoise-fonce); }
   .signe--terre  { color: var(--terre-fonce); }
   .signe--neutre { color: var(--encre-2); }
 
@@ -222,7 +222,15 @@
             <i></i><b></b>
             <span>{% if not c.has_document %}≈{% endif %}{{ c.trajectory_score if c.trajectory_score is not none else '—' }}</span>
           </span>
-          <p class="note-mot">Rapprochement d’un poste Forward Deployed à deux ans</p>
+          {# La cible de LA PERSONNE, pas celle de l'auteur (piege 27) : la note
+             de trajectoire est calculee sur elle. Sans cible choisie, c'est le
+             bareme par defaut, et on le dit plutot que de faire passer ses
+             criteres pour un choix. #}
+          <p class="note-mot">
+            {%- if cible.defaut %}Barème par défaut, tant que ta cible n’est pas précisée
+              dans <a href="/profil">Profil</a>
+            {%- else %}Rapprochement de {{ cible.role }} à {{ cible.horizon }}{% endif -%}
+          </p>
         </div>
       </article>
     </section>
@@ -289,7 +297,10 @@
     <section class="paire">
       {% if c.apports %}
         <article class="panneau">
-          <div class="bandeau bandeau--avocat"><h2>Ce que ce poste construit</h2></div>
+          {# Turquoise : ce que le poste construit est la trajectoire, la meme
+             teinte que sur Trouver — avocat disait « avancement », ce qui
+             n'est pas ce que cette liste mesure. #}
+          <div class="bandeau bandeau--turquoise"><h2>Ce que ce poste construit</h2></div>
           <ul class="liste">
             {% for item in c.apports %}
               <li><span class="signe signe--turquoise" aria-hidden="true">+</span>{{ item }}</li>

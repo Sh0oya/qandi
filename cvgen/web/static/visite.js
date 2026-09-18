@@ -53,8 +53,9 @@
       vise: ".compte-actuel",
       repli: ".entete__droite",
       titre: "Profil",
-      mot: "Derrière ton adresse, en haut à droite : qui tu es, où tu veux aller, " +
-           "ce que ton CV dit. C’est ici que reviennent les questions après chaque CV."
+      mot: "Derrière ton adresse, en haut à droite — « Profil » sur téléphone : " +
+           "qui tu es, où tu veux aller, ce que ton CV dit. C’est ici que reviennent " +
+           "les questions après chaque CV."
     },
     {
       vise: '.onglets a[href="/trouver"]',

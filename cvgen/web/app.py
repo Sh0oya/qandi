@@ -36,6 +36,7 @@ invisible qui echoue en silence.
 """
 from __future__ import annotations
 
+import mimetypes
 import tempfile
 from contextlib import asynccontextmanager, contextmanager
 from datetime import datetime
@@ -150,6 +151,10 @@ async def cycle(_: FastAPI):
 
 
 app = FastAPI(title="Qandi", docs_url=None, redoc_url=None, lifespan=cycle)
+# Les polices sont servies par Qandi (static/fonts/, voir atelier.css). La
+# table des types de Windows ignore `.woff2` : sans cette ligne, StaticFiles
+# les rendait en `application/octet-stream`.
+mimetypes.add_type("font/woff2", ".woff2")
 app.mount("/static", StaticFiles(directory=ICI / "static"), name="static")
 
 gabarits = Jinja2Templates(directory=str(ICI / "templates"))
@@ -415,7 +420,7 @@ def page_entrer(request: Request, parti: str = Query(default=""),
                 raison: str = Query(default=""),
                 biscuit: str | None = Cookie(default=None, alias=COOKIE)):
     if comptes.reprendre(biscuit) is not None:
-        return RedirectResponse(url="/suivre", status_code=303)
+        return RedirectResponse(url="/accueil", status_code=303)
     # `parti=1` : la personne vient de supprimer son compte. Le mot remplace
     # celui du bandeau — « tes candidatures t'attendent » serait faux — et il
     # reste neutre : ce n'est pas un refus, c'est un au revoir. Lu en TEXTE,
@@ -518,25 +523,29 @@ def renvoyer_confirmation(request: Request, courriel: str = Form(default="")):
 def _ou_aller(session: _comptes.Session) -> str:
     """Ou envoyer quelqu'un qui vient d'entrer.
 
-    Sans ce detour decide ici, la connexion renvoyait vers /suivre, qui renvoyait
-    vers /bienvenue : deux redirections pour arriver au meme endroit. Un
-    navigateur les suit sans broncher ; une extension ou un client HTTP, non —
-    et la deuxieme rend 409, ce qui ressemble a un echec de connexion.
+    Sans ce detour decide ici, la connexion renvoyait vers le tableau, qui
+    renvoyait vers /bienvenue : deux redirections pour arriver au meme endroit.
+    Un navigateur les suit sans broncher ; une extension ou un client HTTP,
+    non — et la deuxieme rend 409, ce qui ressemble a un echec de connexion.
+
+    L'ACCUEIL, PAS LE TABLEAU. La connexion deposait sur /suivre : quatre
+    colonnes vides pour un compte neuf. L'accueil est l'ecran « ce qu'il y a
+    a faire » du cahier, et il sait etre vide sans mentir.
     """
     try:
         with dedans(session):
-            return "/suivre" if parcours.etat()["finie"] else "/bienvenue"
+            return "/accueil" if parcours.etat()["finie"] else "/bienvenue"
     except Exception:                                          # noqa: BLE001
         # La base peut etre momentanement muette : on entre quand meme, et
         # l'ecran suivant dira ce qui ne va pas.
-        return "/suivre"
+        return "/accueil"
 
 
 @app.get("/creer", response_class=HTMLResponse)
 def page_creer(request: Request, biscuit: str | None = Cookie(default=None, alias=COOKIE)):
     # La meme garde que /entrer : quelqu'un d'entre n'a pas de compte a creer.
     if comptes.reprendre(biscuit) is not None:
-        return RedirectResponse(url="/suivre", status_code=303)
+        return RedirectResponse(url="/accueil", status_code=303)
     return _porte(request, "creer")
 
 
@@ -726,7 +735,7 @@ def accueil(request: Request, session: _comptes.Session = Depends(locataire)):
              "action": "Les voir", "href": "/suivre", "teinte": "avocat"},
             {"nombre": len(sans_reponse), "titre": "Candidatures sans réponse",
              "detail": f"Postulées il y a plus de {JOURS_RELANCE} jours. "
-                       f"Le seuil se règle dans Réglages.",
+                       f"Le seuil se lit dans Réglages.",
              "action": "Relancer", "href": "/suivre", "teinte": "moutarde"},
             {"nombre": len(a_evaluer), "titre": "Pistes pas encore évaluées",
              "detail": "Quatre-vingts secondes chacune, en fond. Tu peux trier avant la fin.",
@@ -803,6 +812,9 @@ def trouver(request: Request, session: _comptes.Session = Depends(locataire)):
 
         return page(request, "trouver.html", session, onglet="trouver", offres=offres,
                     restent_a_evaluer=sum(1 for o in offres if not o["evaluee"]),
+                    # Les intitules vises, ceux de la veille : le chapeau les
+                    # montre au lieu de nommer un fichier.
+                    cible=parcours.cible_actuelle(),
                     dernier_scan=jour(apps.last_run()),
                     # Le filtre connait le motif de chaque ecart mais ne le
                     # conserve pas encore : la liste reste vide tant que
@@ -838,7 +850,10 @@ def debrief(request: Request, cle: str, session: _comptes.Session = Depends(loca
             # Distinguer les deux dirait « cet identifiant existe, mais pas chez
             # toi » — ce qui est deja une information de trop.
             raise HTTPException(status_code=404, detail="candidature introuvable")
-        return page(request, "debrief.html", session, onglet="suivre", c=entree)
+        # La note de trajectoire est calculee sur la cible de la personne :
+        # le gabarit la nomme, au lieu de graver celle de l'auteur (piege 27).
+        return page(request, "debrief.html", session, onglet="suivre", c=entree,
+                    cible=parcours.cible_actuelle())
 
 
 @app.get("/health")
@@ -867,9 +882,11 @@ def reglages(request: Request, session: _comptes.Session = Depends(locataire)):
         ce_mois["en_file"] = file.instantane(session.utilisateur)["generations_en_file"]
         return page(request, "reglages.html", session, onglet="reglages",
                     cle_extension=cle,
-                    extension={"dossier": "extension\\", "raccourci": "Ctrl+Shift+Y"},
                     jours_relance=JOURS_RELANCE,
                     quota=ce_mois,
+                    # La note « applique 004 » ne s'adresse qu'a qui tient le
+                    # serveur : l'abonne ne la voit pas (QANDI_EXPLOITANT).
+                    exploitant=config.exploitant,
                     sessions_persistantes=comptes.persistant())
 
 

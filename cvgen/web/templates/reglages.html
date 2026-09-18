@@ -3,16 +3,19 @@
 
 {% block contenu %}
 {#
-  Cet écran dit ce que l'application a trouvé au démarrage et ce qu'elle refuse
-  de faire. Il n'écrit que trois choses : la clé de l'extension, les CV
-  déposés — qui vont dans la file, jamais directement dans le profil — et, tout
-  en bas, la suppression du compte, mot de passe retapé. Tout le reste se règle
-  dans le fichier .env, à la racine du dépôt.
+  CET ECRAN PARLE A L'ABONNE, PAS AU DEVELOPPEUR. Il disait « ce que
+  l'application a trouve au demarrage », que le seuil « se change dans le
+  .env », que l'extension « se charge en mode developpeur depuis le dossier
+  extension\ » — c'est ce qui criait « prototype » au premier regard. Ce qui
+  regle l'outil est ici : les CV deposes (qui vont dans la file, jamais
+  directement dans le profil), la cle de l'extension, le compte. Ce qui
+  decrit la personne est dans Profil. La note d'exploitation sur les sessions
+  ne s'affiche qu'a l'exploitant (QANDI_EXPLOITANT).
 
-  Les règles ci-dessous sont propres à cette page et n'existent nulle part
-  ailleurs : elles rejoindront mise-en-page.css le jour où un deuxième écran en
+  Les regles ci-dessous sont propres a cette page et n'existent nulle part
+  ailleurs : elles rejoindront mise-en-page.css le jour ou un deuxieme ecran en
   aura besoin. Aucune couleur en dur — uniquement les jetons de L'atelier, pour
-  que le thème sombre suive sans qu'on y touche.
+  que le theme sombre suive sans qu'on y touche.
 #}
 <style>
   .reglages { max-width: 860px; margin: 46px auto 80px; padding: 0 36px;
@@ -20,18 +23,6 @@
   .reglages__entete { margin-bottom: 6px; }
   .reglages h1 { font-size: var(--t-3xl); line-height: 1.16; }
   .reglages__mot { margin: 10px 0 0; font-size: 16px; line-height: 1.7; color: var(--encre-2); }
-
-  /* Le texte pour la synthèse vocale seule : la pastille dit l'état à l'œil,
-     ce mot le dit à l'oreille. Aucune information n'est portée par la couleur
-     toute seule. */
-  .hors-vue { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
-              overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; }
-
-  /* --- l'état de la configuration --- */
-                 column-gap: 14px; row-gap: 3px; align-items: start; }
-                 margin-top: 7px; border-radius: var(--r-bol); }
-  /* Pleine ou creuse : la forme change en même temps que la teinte, pour que la
-     ligne se lise aussi quand les deux couleurs se ressemblent. */
 
   /* --- le seuil de relance --- */
   .seuil { display: flex; align-items: baseline; gap: 12px; margin: 0; }
@@ -52,6 +43,26 @@
             font-size: 13.5px; overflow-wrap: anywhere; }
 
   .jeton { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+
+  /* L'installation est derriere un pli : elle ne concerne que la premiere
+     fois, et le Web Store la rendra inutile. Le resume est un controle, et il
+     doit SE VOIR comme tel : `display: flex` sur <summary> efface le triangle
+     de Chrome (le marqueur n'est peint qu'en list-item), et la ligne se lisait
+     comme un intertitre nu au-dessus de « Cle » — personne ne voyait qu'il y
+     avait quelque chose a ouvrir. Un chevron en ::before, qui tourne a
+     l'ouverture, et le libelle souligne comme un .discret : une action. */
+  .pli { margin: 0 0 18px; }
+  .pli summary { display: flex; align-items: center; gap: 8px; min-height: 44px;
+                 cursor: pointer; list-style: none; font-size: 14.5px; font-weight: 500;
+                 color: var(--encre-2); }
+  .pli summary::-webkit-details-marker { display: none; }
+  .pli summary::before { content: '▸'; font-family: var(--mono); color: var(--encre-2);
+                         transition: transform var(--calme); }
+  .pli[open] summary::before { transform: rotate(90deg); }
+  .pli summary > span { text-decoration: underline; text-underline-offset: 3px; }
+  .pli summary:hover, .pli summary:hover::before { color: var(--encre); }
+  .pli p { margin: 6px 0 0; font-size: 14px; line-height: 1.6; color: var(--encre-2); }
+  .pli p + p { margin-top: 8px; }
 
   /* La garde appartient à la famille terre : c'est une limite, pas une alerte
      décorative. */
@@ -88,8 +99,9 @@
 
   <div class="reglages__entete">
     <h1>Réglages</h1>
-    <p class="reglages__mot">Ce que l’application a trouvé au démarrage, et ce qu’elle ne fera pas.
-       Ici on dépose ses CV et on relie l’extension&nbsp;; le reste se lit.</p>
+    <p class="reglages__mot">Ce qui règle l’outil, pas ce qui te décrit. Ici tu déposes tes CV,
+       tu relies l’extension et tu tiens ton compte. Qui tu es et où tu veux aller,
+       c’est dans <a href="/profil">Profil</a>.</p>
   </div>
 
   <!-- 1. Relances ---------------------------------------------------------- -->
@@ -106,11 +118,10 @@
           <span class="seuil__n">{{ jours_relance }}</span>
           <span class="seuil__u">jour{{ 's' if jours_relance > 1 }} sans réponse</span>
         </p>
-        <p class="panneau__mot">Au-delà de ce délai, une candidature postulée rejoint la ligne
-           «&nbsp;Candidatures sans réponse&nbsp;» de l’Accueil. C’est le seul endroit où ce seuil agit.</p>
+        <p class="panneau__mot">Au-delà, la candidature remonte à l’accueil, dans
+           «&nbsp;Candidatures sans réponse&nbsp;». C’est le seul endroit où ce seuil agit.</p>
       {% endif %}
-      <p class="panneau__mot">Le seuil se lit ici et se change dans le <span class="mono">.env</span>&nbsp;:
-         cet écran n’a pas de formulaire, pour qu’il n’existe qu’un seul endroit où la valeur vive.</p>
+      <p class="panneau__mot">Le même délai pour tout le monde&nbsp;: il se lit ici et ne se règle pas encore.</p>
     </div>
   </section>
 
@@ -188,24 +199,26 @@
   <section class="panneau" aria-labelledby="t-extension">
     <div class="bandeau">
       <h2 id="t-extension">Extension Chrome</h2>
-      <p>À charger en mode développeur, depuis le dossier ci-dessous.</p>
+      <p>Elle lit l’offre sur la page où tu es, et la met en file ici.</p>
     </div>
     <div class="panneau__corps">
+      {#
+        L'installation ne concerne que la premiere fois : elle est derriere un
+        pli, et le dossier du projet n'apparait que la. Le Web Store la rendra
+        inutile ; d'ici la, on dit ce qui est vrai.
+      #}
+      <details class="pli">
+        <summary><span>Installer l’extension</span></summary>
+        <p>L’extension Chrome arrive sur le Web Store&nbsp;; en attendant, elle s’installe
+           depuis le dossier du projet&nbsp;: ouvre <span class="mono">chrome://extensions</span>,
+           active l’interrupteur «&nbsp;Développeur&nbsp;» en haut à droite, puis
+           «&nbsp;Charger l’extension non empaquetée&nbsp;» et choisis le dossier
+           <span class="mono">extension</span>.</p>
+        <p>Une fois en place&nbsp;: <span class="mono">Ctrl+Shift+Y</span> sur une offre ouvre
+           l’extension, qui montre ce qu’elle a lu avant d’envoyer quoi que ce soit.</p>
+      </details>
+
       <dl class="paires">
-
-        {% if extension.dossier %}
-          <div class="paires__ligne">
-            <dt>Dossier</dt>
-            <dd><span class="valeur mono">{{ extension.dossier }}</span></dd>
-          </div>
-        {% endif %}
-
-        {% if extension.raccourci %}
-          <div class="paires__ligne">
-            <dt>Raccourci</dt>
-            <dd><span class="valeur mono">{{ extension.raccourci }}</span></dd>
-          </div>
-        {% endif %}
 
         <div class="paires__ligne">
           <dt>Clé</dt>
@@ -276,9 +289,9 @@
         l'extension emprunte la session, et une session en memoire meurt avec
         le processus.
       #}
-      {% if not sessions_persistantes %}
-        <p class="panneau__mot">Les sessions vivent en mémoire&nbsp;: après un redémarrage du serveur,
-           une capture sans onglet Qandi ouvert échouera. Applique
+      {% if exploitant and not sessions_persistantes %}
+        <p class="panneau__mot">Note d’exploitation&nbsp;: les sessions vivent en mémoire. Après un
+           redémarrage du serveur, une capture sans onglet Qandi ouvert échouera. Applique
            <span class="mono">supabase/004_sessions.sql</span>.</p>
       {% endif %}
     </div>

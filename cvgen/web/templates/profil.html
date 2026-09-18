@@ -182,7 +182,9 @@
     traiter, c'est-a-dire au moment ou elle avait le mieux travaille.
   #}
   <section class="panneau" aria-labelledby="t-questions">
-    <div class="bandeau bandeau--turquoise">
+    {# Moutarde : les questions attendent une reponse, comme le badge de
+       l'en-tete. Turquoise disait « trajectoire », ce qu'elles ne sont pas. #}
+    <div class="bandeau bandeau--moutarde">
       <h2 id="t-questions">
         {%- if ouvertes %}{{ ouvertes }} question{{ 's' if ouvertes > 1 }} en attente
         {%- else %}Aucune question en attente{% endif %}
@@ -272,7 +274,14 @@
   </section>
 
   <section class="panneau" aria-labelledby="t-ou">
-    <div class="bandeau bandeau--moutarde">
+    {#
+      Turquoise : la cible EST la trajectoire a deux ans, celle que le debrief
+      colore en turquoise (« Trajectoire », « Ce que ce poste construit »).
+      Elle etait moutarde ici — « ce qui attend » — alors que pour qui l'a
+      choisie, plus rien n'attend. Le moutarde ne reste que pour la cible par
+      defaut : la, quelque chose attend vraiment.
+    #}
+    <div class="bandeau bandeau--{{ 'moutarde' if cible.defaut else 'turquoise' }}">
       <h2 id="t-ou">Où tu veux aller</h2>
       <p>
         {% if cible.defaut %}

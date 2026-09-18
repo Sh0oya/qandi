@@ -92,10 +92,21 @@
    de haut, et trois controles a 44 la remplissent bord a bord. */
 .compte-actuel__sortir { min-height: 36px; padding: 0 15px; font-size: 13.5px; }
 
+/* Le mot court, pour le telephone : sous 900 px l'adresse s'efface et le
+   lien du profil devenait un ovale vide de 28 x 40 px, sans texte ni icone —
+   la page Profil n'etait plus atteignable depuis l'en-tete. */
+.compte-actuel__court { display: none; font-size: 13.5px; }
+
 /* Sous 900 px, l'adresse s'efface avant les onglets : elle informe, ils
-   naviguent. Le bouton Sortir reste, lui, parce qu'il agit. */
+   naviguent. « Profil » prend sa place. Le bouton Sortir reste, lui, parce
+   qu'il agit. Et les deux passent a 44 px : la ligne de 40 (et de 36) est un
+   choix de densite pour la barre de 70 px a la souris ; au doigt, la porte
+   du profil — le controle que le mot court rend enfin visible — se rate a
+   40, et c'est la regle du depot : tout controle 44 px rendus. */
 @media (max-width: 900px) {
   .compte-actuel__nom { display: none; }
+  .compte-actuel__court { display: inline; }
+  .compte-actuel__lien, .compte-actuel__sortir { min-height: 44px; }
 }
 
 /* =============================== les outils ============================== */
@@ -236,6 +247,13 @@
   background: color-mix(in srgb, var(--carte) 60%, transparent);
   border-radius: var(--r-carte);
 }
+/* L'etat vide d'un tableau sans carte prend toute la grille : quatre
+   colonnes qui repetent « fais glisser une carte » a quelqu'un qui n'en a
+   aucune disaient quatre fois la meme chose fausse. */
+.tableau > .vide { grid-column: 1 / -1; min-height: 240px; }
+/* Le bouton d'un etat vide : sur l'accueil, le tableau, Trouver. */
+.vide .btn { margin-top: 6px; }
+
 /* LE CORPS D'UN PANNEAU. Il vivait dans le <style> de reglages.html, donc toute
    autre page reutilisant `.panneau` heritait d'un corps sans marge interieure et
    voyait son texte coller aux bords. Une primitive de `.panneau` appartient a la
@@ -249,12 +267,25 @@
 
 /* ============================== les retours ============================== */
 
+/* `left: 50%` + `translateX(-50%)` centre la pile, mais un element en fixe
+   centre ainsi ne dispose que de LA MOITIE de l'ecran pour sa largeur
+   (shrink-to-fit sur l'espace restant) : a 390 px, une erreur de 200
+   caracteres devenait une pilule de 195 px sur huit lignes. Au-dessus de
+   720, la pilule garde sa forme et se borne a l'ecran moins deux marges ;
+   en dessous, la pile prend toute la largeur entre deux gouttieres. */
 .retours { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); z-index: 100;
-           display: flex; flex-direction: column; gap: 10px; align-items: center; }
+           display: flex; flex-direction: column; gap: 10px; align-items: center;
+           width: max-content; max-width: min(640px, calc(100vw - 32px)); }
 .retour {
-  display: flex; align-items: center; gap: 16px;
+  display: flex; align-items: center; gap: 16px; max-width: 100%;
   padding: 12px 12px 12px 22px; background: var(--sombre); color: var(--papier);
   border-radius: 999px; box-shadow: var(--ombre-h);
+}
+.retour > span:not(.retour__point) { min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 720px) {
+  .retours { left: 16px; right: 16px; bottom: 16px; transform: none;
+             width: auto; max-width: none; align-items: stretch; }
+  .retour { border-radius: var(--r-carte); }
 }
 .retour__point { width: 9px; height: 9px; border-radius: var(--r-bol); background: var(--avocat-mi); }
 .retour--echec .retour__point { background: var(--terre); }
@@ -267,7 +298,6 @@
 
 .profil__actions { display: flex; align-items: center; justify-content: space-between;
                    gap: 14px; margin-top: 24px; flex-wrap: wrap; }
-.profil__mot { margin: 8px 0 0; font-size: 14px; line-height: 1.6; color: var(--encre-2); }
 
 /* ============================ la discussion ============================= */
 
@@ -281,9 +311,10 @@
 .questions__mot { margin: -8px 0 2px; font-size: 13.5px; line-height: 1.55;
                   color: var(--encre-2); }
 
-/* Turquoise : une question porte sur la trajectoire, pas sur l'avancement.
-   C'est la teinte de ce qui se projette. */
-.demande { padding: 18px 20px; background: var(--turquoise-pale);
+/* Moutarde : une question ATTEND une reponse. C'est la teinte du badge de
+   l'en-tete et de « Questions sans reponse » sur l'accueil ; elle etait
+   turquoise ici et sur Profil, et deux ecrans se contredisaient. */
+.demande { padding: 18px 20px; background: var(--moutarde-pale);
            border-radius: var(--r-carte); }
 .demande:nth-of-type(even) { border-radius: var(--r-carte-b); }
 .demande__texte { margin: 0; font: 400 var(--t-md)/1.5 var(--serif); }
@@ -306,13 +337,13 @@
 .repondue__r { margin: 6px 0 0; font-size: 14.5px; line-height: 1.55; }
 
 /* L'intertitre d'un sujet : « Concilium — assistant chef de projet » au-dessus
-   des questions qui en parlent. Mono turquoise, comme une trajectoire. */
+   des questions qui en parlent. Mono, dans la teinte de ce qui attend. */
 .questions__sujet { margin: 0; font: 500 12.5px/1.4 var(--mono);
-                    letter-spacing: .02em; color: var(--turquoise-fonce); }
+                    letter-spacing: .02em; color: var(--moutarde-fonce); }
 /* Une relance : la question que la reponse a appelee. La phrase dit d'ou
    elle vient avant de la poser. */
 .demande__lien { margin: 0 0 6px; font: 500 12.5px/1.4 var(--mono);
-                 color: var(--turquoise-fonce); }
+                 color: var(--moutarde-fonce); }
 /* Un refus qu'on peut corriger, en terre au-dessus du champ : ce que le modele
    a compris, et pourquoi ce n'est pas entre. */
 .demande__refus { margin: 10px 0 0; padding: 10px 12px; font-size: 13.5px;
@@ -522,10 +553,17 @@
 
 .panne {
   position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); z-index: 110;
-  display: flex; align-items: center; gap: 18px; max-width: 640px;
+  display: flex; align-items: center; gap: 18px;
+  width: max-content; max-width: min(640px, calc(100vw - 32px));
   padding: 16px 16px 16px 22px;
   background: var(--sombre); color: var(--papier);
   border-radius: var(--r-panneau); box-shadow: var(--ombre-h);
+}
+/* Meme regle que les retours : sous 720 px, toute la largeur entre deux
+   gouttieres, et le bouton passe a la ligne au lieu de comprimer le texte. */
+@media (max-width: 720px) {
+  .panne { left: 16px; right: 16px; bottom: 16px; transform: none;
+           width: auto; max-width: none; flex-wrap: wrap; }
 }
 .panne__point { width: 10px; height: 10px; flex-shrink: 0; border-radius: var(--r-bol); background: var(--terre); }
 .panne .doux { color: rgba(244,240,226,.76); }
@@ -617,21 +655,6 @@
 .fil__dates { margin: 0; font-size: 12.5px; color: var(--encre-2); }
 .fil__etape h3 { margin: 0; font-size: 17px; font-weight: 600; }
 .fil__ou { margin: 0; font-family: var(--serif); font-style: italic; font-size: 16px; }
-
-/* ---------------------------------------------------------- les questions */
-
-.questions { margin: 14px 0 0; padding-left: 0; list-style: none;
-             display: flex; flex-direction: column; gap: 10px; counter-reset: q; }
-.questions li {
-  position: relative; padding: 12px 16px 12px 46px;
-  background: var(--moutarde-pale); border-radius: var(--r-controle);
-  font-size: 15px; line-height: 1.55;
-}
-.questions li::before {
-  counter-increment: q; content: counter(q);
-  position: absolute; left: 15px; top: 12px;
-  font-family: var(--mono); font-size: 13px; color: var(--moutarde-fonce);
-}
 
 /* ----------------------------------------------------------- les chiffres */
 

@@ -435,14 +435,21 @@ class DeuxInstances(unittest.TestCase):
         self.assertIn("004_sessions.sql", erreurs.getvalue())
         self.assertIsNotNone(comptes.client_vivant(session.utilisateur))
 
-        # Et Reglages le dit — teste ici par la POSITIVE : test_6 ne verifie
-        # que l'absence de la phrase quand le magasin est en base.
+        # Et Reglages le dit A L'EXPLOITANT — teste ici par la POSITIVE :
+        # test_6 ne verifie que l'absence de la phrase quand le magasin est en
+        # base. Un abonne, lui, ne voit pas cette note : elle ne lui sert a
+        # rien (test_ecrans le tient).
         from fastapi.testclient import TestClient
 
         self._brancher(comptes)
         client = TestClient(self.web.app)
         client.cookies.set(self.web.COOKIE, session.id)
-        r = client.get("/reglages")
+        avant = self.web.config.exploitant
+        self.web.config.exploitant = True
+        try:
+            r = client.get("/reglages")
+        finally:
+            self.web.config.exploitant = avant
         self.assertEqual(r.status_code, 200)
         self.assertIn("vivent en mémoire", r.text)
         self.assertIn("004_sessions.sql", r.text)

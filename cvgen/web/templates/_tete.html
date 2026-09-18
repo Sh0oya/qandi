@@ -1,0 +1,31 @@
+{#
+  LA TETE COMMUNE, UNE SEULE POUR LES CINQ COQUILLES : l'application
+  (base.html), la porte (entrer.html, porte.html), le parcours (bienvenue.html)
+  et les pages de texte (chantier.html). Elle etait recopiee cinq fois, et les
+  trois <link> Google Fonts avec elle : retirer la requete tierce voulait dire
+  la retirer cinq fois, sans rien pour dire qu'une copie avait ete oubliee.
+
+  Le <title> reste dans chaque page : il est le seul a changer.
+
+  `referrer same-origin` : le jeton d'un lien de courriel vit dans l'URL de
+  /reinitialiser et de /confirme, et une offre s'ouvre dans un nouvel onglet
+  depuis Suivre ou Trouver. Aucune adresse de Qandi ne part vers un autre site,
+  quel que soit le reglage du navigateur. Depuis que les polices sont servies
+  par Qandi (static/fonts/), plus rien ne quitte la page a son chargement.
+#}
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="same-origin">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='15' fill='%23456135'/><text x='16' y='23' font-size='20' font-family='Georgia,serif' fill='%23f4f0e2' text-anchor='middle'>Q</text></svg>">
+<link rel="stylesheet" href="/static/atelier.css">
+<link rel="stylesheet" href="/static/mise-en-page.css">
+<script>
+  // Le theme est lu avant le premier rendu, sinon un ecran creme apparait une
+  // fraction de seconde avant de basculer en sombre.
+  (function () {
+    try {
+      var t = localStorage.getItem("qandi-theme");
+      document.documentElement.dataset.theme = t === "sombre" ? "sombre" : "clair";
+    } catch (e) { /* navigation privee : on reste en clair */ }
+  })();
+</script>

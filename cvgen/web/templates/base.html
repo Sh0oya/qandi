@@ -1,28 +1,8 @@
 <!doctype html>
 <html lang="fr" data-theme="clair">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  {% include "_tete.html" %}
   <title>{% block titre %}Qandi{% endblock %}</title>
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='15' fill='%23456135'/><text x='16' y='23' font-size='20' font-family='Georgia,serif' fill='%23f4f0e2' text-anchor='middle'>Q</text></svg>">
-  <!-- Provisoire : ces trois fontes s'auto-hebergeront avec l'application.
-       La regle « zero requete tierce » de l'ancienne interface reste la cible ;
-       c'est l'etape suivante. Les piles de secours sont deja en place dans le CSS. -->
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&family=Hanken+Grotesk:wght@400;500;600&family=DM+Mono:wght@400;500&display=swap">
-  <link rel="stylesheet" href="/static/atelier.css">
-  <link rel="stylesheet" href="/static/mise-en-page.css">
-  <script>
-    // Le theme est lu avant le premier rendu, sinon un ecran creme apparait une
-    // fraction de seconde avant de basculer en sombre.
-    (function () {
-      try {
-        var t = localStorage.getItem("qandi-theme");
-        document.documentElement.dataset.theme = t === "sombre" ? "sombre" : "clair";
-      } catch (e) { /* navigation privee : on reste en clair */ }
-    })();
-  </script>
 </head>
 <body>
 
@@ -81,6 +61,9 @@
          {% if onglet == 'profil' %}aria-current="page"{% endif %}
          title="Ton profil{% if questions_en_attente %} — {{ questions_en_attente }} question(s) en attente{% endif %}">
         <span class="compte-actuel__nom">{{ moi.courriel }}</span>
+        {# Sous 900 px l'adresse s'efface ; sans ce mot, le lien etait un
+           ovale vide et le profil n'avait plus de porte sur telephone. #}
+        <span class="compte-actuel__court">Profil</span>
         {% if questions_en_attente %}
           <span class="compte-actuel__attente mono">{{ questions_en_attente }}</span>
         {% endif %}

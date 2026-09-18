@@ -28,7 +28,18 @@
   .chapeau h1 { font-family: var(--serif); font-weight: 400; font-size: var(--t-2xl); line-height: 1.2; margin: 0; }
   .chapeau__scan { margin: 7px 0 0; font-size: 14px; color: var(--encre-2); }
   .chapeau__politique { flex: 0 1 46ch; margin: 4px 0 0; font-size: 14px; line-height: 1.62; color: var(--encre-2); }
+  .chapeau__politique p { margin: 0; }
   .chapeau__politique b { font-weight: 500; color: var(--encre); }
+  /* Les intitules vises, en pastilles neutres : ce sont des requetes, pas un
+     etat. « Modifier » est un .discret de la feuille commune, 44 px rendus. */
+  .chapeau__cibles { display: flex; flex-wrap: wrap; align-items: center; gap: 7px 10px;
+                     margin: 6px 0 8px; padding: 0; list-style: none; }
+  /* Un intitule est tape librement au parcours : « Customer Success Manager /
+     Account Manager grands comptes » fait 57 signes. La pastille commune ne se
+     coupe jamais (nowrap, flex-shrink 0) — a 390 px elle debordait de 9 px et
+     la page defilait de cote (piege 19). Ici elle se plie. */
+  .chapeau__cibles .etiquette { max-width: 100%; white-space: normal; height: auto;
+                                min-height: 26px; padding: 3px 11px; line-height: 1.3; }
 
   /* --- les trois portes : chacune EST sa teinte, fond compris --- */
   .portes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; padding: 20px 36px 8px; }
@@ -78,7 +89,6 @@
   .offre__attente p { margin: 0; font-size: 13.5px; color: var(--encre-2); }
 
   .raisons { display: flex; flex-wrap: wrap; gap: 7px; margin: 0; padding: 0; list-style: none; }
-  .etiquette--neutre { background: var(--creux); color: var(--encre-2); }
 
   .verdict { padding: 14px 17px 15px; background: var(--creux); border-radius: var(--r-carte-b); }
   .verdict__mot { margin: 0 0 3px; font-size: 12.5px; font-weight: 500; color: var(--encre-2); }
@@ -140,13 +150,30 @@
 
   {# La politique de source n'est pas un detail juridique range dans les
      reglages : c'est le socle du produit, donc elle est ecrite sur l'ecran ou
-     l'on cherche. #}
-  <p class="chapeau__politique">
-    Les requêtes ne viennent pas d’une liste figée&nbsp;: elles dérivent de
-    <b>veille.titres_recherches</b>, dans <b>profile.json</b>. Deux sources, toutes deux
-    autorisées à être reprises — l’<b>API France Travail</b> sous <b>Licence Ouverte 2.0</b>
-    et les <b>boards ATS publics</b> (Greenhouse, Lever, Ashby). Rien d’autre n’est lu.
-  </p>
+     l'on cherche. Les intitules sont ceux que la personne a tapes a « Ou tu
+     veux aller » : le chapeau parlait de `veille.titres_recherches` dans
+     `profile.json`, un fichier que l'abonne n'a pas.
+
+     SANS INTITULE, LA VEILLE NE CHERCHE PAS « RIEN » : `watch.load_config()`
+     part de `DEFAULT_VEILLE` et ne remplace que les cles non vides, donc une
+     liste vide retombe sur la liste par defaut gravee dans le code (la cible
+     de l'auteur — piege 27 cote veille, note au BACKLOG). L'ecran dit ce que
+     le code fait, pas ce qu'on voudrait qu'il fasse. #}
+  <div class="chapeau__politique">
+    <p>Les requêtes viennent des intitulés que tu vises&nbsp;:</p>
+    <ul class="chapeau__cibles" aria-label="Intitulés visés">
+      {% for t in cible.titres %}
+        <li class="etiquette etiquette--neutre">{{ t }}</li>
+      {% else %}
+        <li class="doux">aucun intitulé pour l’instant — la veille cherche sur une liste
+            par défaut tant que tu n’en as pas donné</li>
+      {% endfor %}
+      <li><a class="discret" href="/profil">Modifier</a></li>
+    </ul>
+    <p>Deux sources, toutes deux autorisées à être reprises — l’<b>API France Travail</b>
+       sous <b>Licence Ouverte 2.0</b> et les <b>boards ATS publics</b> (Greenhouse, Lever,
+       Ashby). Rien d’autre n’est lu.</p>
+  </div>
 </div>
 
 {# ------------------------------------------------------------- trois portes #}

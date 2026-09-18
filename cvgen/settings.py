@@ -76,6 +76,12 @@ class Config:
     # L'adresse a laquelle ecrire quand on est bloque. Vide : le pied de page
     # ne montre pas de lien de contact, et les mentions le disent en creux.
     contact: str
+    # L'EXPLOITANT, PAS L'ABONNE. Reglages parlait au developpeur : « applique
+    # supabase/004_sessions.sql » s'affichait a quiconque ouvrait la page sur
+    # un serveur en repli memoire. Cette phrase ne sert qu'a celui qui tient
+    # le serveur ; `QANDI_EXPLOITANT=1` la fait apparaitre, et `doctor` la dit
+    # de toute facon. Faux par defaut : un abonne ne peut rien en faire.
+    exploitant: bool
 
     @property
     def supabase_prete(self) -> bool:
@@ -105,6 +111,7 @@ def load_config() -> Config:
         url_publique=(os.getenv("QANDI_URL", "").strip().rstrip("/")
                       or f"http://127.0.0.1:{port}"),
         contact=os.getenv("QANDI_CONTACT", "").strip(),
+        exploitant=os.getenv("QANDI_EXPLOITANT", "0").strip() in ("1", "true", "yes", "oui"),
         https=os.getenv("QANDI_HTTPS", "0").strip() in ("1", "true", "yes", "oui"),
         smtp_host=os.getenv("SMTP_HOST", "smtp.gmail.com").strip(),
         smtp_port=_int("SMTP_PORT", 587),
