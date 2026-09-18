@@ -3,8 +3,14 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% if mode == 'creer' %}Créer un compte{% else %}Entrer{% endif %} — Qandi</title>
+  {% set titres = {"creer": "Créer un compte", "oublie": "Mot de passe oublié",
+                   "reinitialiser": "Nouveau mot de passe", "confirme": "Un courriel t’attend"} %}
+  <title>{{ titres.get(mode, "Entrer") }} — Qandi</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='15' fill='%23456135'/><text x='16' y='23' font-size='20' font-family='Georgia,serif' fill='%23f4f0e2' text-anchor='middle'>Q</text></svg>">
+  {# Le jeton d'un lien de courriel vit dans l'URL de /reinitialiser, et les
+     polices viennent encore de Google : aucun referrer ne sort d'ici, quel que
+     soit le reglage du navigateur — jusqu'a ce qu'elles soient auto-hebergees. #}
+  <meta name="referrer" content="same-origin">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&family=Hanken+Grotesk:wght@400;500;600&family=DM+Mono:wght@400;500&display=swap">
@@ -27,20 +33,18 @@
   base. Ici il n'y a encore personne : `comptes.total` n'existe pas, et une
   navigation vers Suivre depuis l'ecran de connexion ne mene qu'a l'ecran de
   connexion. On garde les memes jetons, les memes primitives et le meme
-  logotype ; c'est la coquille applicative qui n'a pas lieu d'etre.
+  logotype ; c'est la coquille applicative qui n'a pas lieu d'etre. La
+  coquille `.porte` est dans la feuille commune : la page publique et les
+  pages de texte la partagent.
+
+  CINQ MODES, UN SEUL GABARIT : entrer, creer, oublie (demander le courriel),
+  reinitialiser (le nouveau mot de passe, depuis le lien du courriel) et
+  confirme (l'inscription attend qu'on ouvre un courriel). Le formulaire, le
+  bandeau et le pied changent ; la carte, la note et le pied de page sont les
+  memes — c'est la meme porte.
 #}
 <style>
-  .porte { min-height: 100vh; display: grid; grid-template-rows: auto 1fr;
-           background: var(--papier); }
-  .porte__entete { height: 70px; display: flex; align-items: center;
-                   justify-content: space-between; padding: 0 36px; }
-  /* 40 px en bas et non 80 : la carte plus sa note font 712 px de haut,
-     ce qui tient dans une fenetre de 720 sans faire defiler. Un ecran de
-     connexion qui defile fait chercher un bouton qui est deja la. */
-  .porte__corps { display: grid; place-items: center; padding: 8px 24px 40px; }
-
-  .porte__bloc { width: 100%; max-width: 428px;
-                 min-width: 0; }
+  .porte__bloc { width: 100%; max-width: 428px; min-width: 0; }
   /* Le mot d'accueil est en serif comme tous les titres de l'outil : c'est la
      voix, elle ne change pas parce qu'on n'est pas encore entre. */
   .porte h1 { font: 400 var(--t-2xl)/1.16 var(--serif); margin: 0 0 8px; }
@@ -55,28 +59,34 @@
 
   /* Le refus appartient a la famille terre : c'est une limite, pas une alerte
      decorative. Il porte aussi son point, comme les retours de l'application. */
-  .porte__refus { display: flex; align-items: flex-start; gap: 12px;
+  .porte__refus, .porte__attente { display: flex; align-items: flex-start; gap: 12px;
                   margin: 0 0 22px; padding: 14px 17px;
-                  background: var(--terre-pale); border-radius: var(--r-carte);
-                  font-size: 14px; line-height: 1.55; }
-  .porte__refus i { width: 9px; height: 9px; margin-top: 6px; flex-shrink: 0;
-                    border-radius: var(--r-bol); background: var(--terre); }
+                  border-radius: var(--r-carte); font-size: 14px; line-height: 1.55; }
+  .porte__refus { background: var(--terre-pale); }
+  .porte__refus i, .porte__attente i { width: 9px; height: 9px; margin-top: 6px; flex-shrink: 0;
+                    border-radius: var(--r-bol); }
+  .porte__refus i { background: var(--terre); }
+  /* Ce qui attend est moutarde : un courriel en route, une session a
+     rouvrir. Ce n'est pas un refus, et la teinte ne doit pas le dire. */
+  .porte__attente { background: var(--moutarde-pale); }
+  .porte__attente i { background: var(--moutarde); }
 
-  .porte__pied { margin: 24px 0 0; font-size: 14px; color: var(--encre-2); }
+  .porte__pied { margin: 24px 0 0; font-size: 14px; color: var(--encre-2);
+                 display: flex; flex-wrap: wrap; gap: 4px 18px; }
   .porte__pied a { font-weight: 500; }
+  .porte__pied span { display: inline-flex; align-items: center; min-height: 44px; gap: 5px;
+                      flex-wrap: wrap; }
+
+  /* La phrase sous « Créer mon compte » : ce qu'on accepte en cliquant. */
+  .porte__accord { margin: 12px 0 0; font-size: 12.5px; line-height: 1.55; color: var(--encre-2); }
 
   .porte__note { margin: 30px 0 0; padding-top: 20px; font-size: 13px;
                  line-height: 1.6; color: var(--encre-2); }
-
-  @media (max-width: 560px) {
-    .porte__entete { padding: 0 20px; }
-    .porte__corps { padding: 4px 20px 40px; }
-  }
 </style>
 
 <div class="porte">
   <header class="porte__entete">
-    <div class="marque">Qand<span>i</span></div>
+    <a class="marque" href="/">Qand<span>i</span></a>
     <button class="theme" id="theme" aria-label="Basculer le thème" title="Basculer clair / sombre">
       <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor"
            stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -88,14 +98,28 @@
   <main class="porte__corps">
     <div class="porte__bloc">
       <section class="panneau">
-        <div class="bandeau {% if mode == 'creer' %}bandeau--avocat{% endif %}">
-          <h1>{% if mode == 'creer' %}Créer un compte{% else %}Entrer{% endif %}</h1>
+        <div class="bandeau {% if mode == 'creer' %}bandeau--avocat{% elif mode in ('confirme', 'oublie', 'reinitialiser') %}bandeau--moutarde{% endif %}">
+          <h1>{{ titres.get(mode, "Entrer") }}</h1>
           <p class="porte__mot" style="margin:5px 0 0">
             {% if mode == 'creer' %}
               Ton profil, tes offres et tes CV restent à toi&nbsp;: aucun autre compte
               ne peut les lire, et ce n’est pas une promesse — c’est la base qui refuse.
+            {% elif mode == 'oublie' %}
+              Donne l’adresse de ton compte&nbsp;: un lien pour choisir un nouveau
+              mot de passe t’y attendra.
+            {% elif mode == 'reinitialiser' %}
+              Choisis un nouveau mot de passe. Les autres sessions ouvertes sur ce
+              compte seront fermées.
+            {% elif mode == 'confirme' %}
+              Si cette adresse n’a pas encore de compte, un courriel vient de partir&nbsp;:
+              ouvre-le pour confirmer. Sinon, entre avec ton mot de passe ou demande-en
+              un nouveau.
             {% else %}
               {{ mot or "Tes candidatures t’attendent là où tu les as laissées." }}
+              {% if not mot %}
+                <br>Qandi transforme une offre en un CV et une lettre qui ne disent rien
+                que ton profil ne prouve — <a href="/">ce que c’est, en une page</a>.
+              {% endif %}
             {% endif %}
           </p>
         </div>
@@ -104,38 +128,86 @@
           {% if souci %}
             <p class="porte__refus" role="alert"><i aria-hidden="true"></i><span>{{ souci }}</span></p>
           {% endif %}
+          {% if attente %}
+            <p class="porte__attente" role="status"><i aria-hidden="true"></i><span>{{ attente }}</span></p>
+          {% endif %}
 
-          <form method="post" action="{% if mode == 'creer' %}/creer{% else %}/entrer{% endif %}"
-                class="porte__champs">
-            <div>
-              <label class="porte__etiquette" for="courriel">Adresse courriel</label>
-              <span class="champ">
-                <input id="courriel" name="courriel" type="email" required autocomplete="email"
-                       autocapitalize="none" spellcheck="false" autofocus
-                       value="{{ courriel or '' }}" placeholder="toi@exemple.fr">
-              </span>
-            </div>
+          {% if mode == 'confirme' %}
+            {#
+              Pas de formulaire d'entree ici : l'adresse est rappelee, et le seul
+              geste est de renvoyer le courriel. L'adresse voyage dans le corps
+              du POST — un courriel dans une URL finit dans un historique.
+            #}
+            <form method="post" action="/confirmer/renvoyer" class="porte__champs">
+              <div>
+                <span class="porte__etiquette">Adresse</span>
+                <span class="champ"><input type="email" name="courriel" value="{{ courriel or '' }}" readonly aria-label="Adresse du compte"></span>
+              </div>
+              <button type="submit" class="btn btn--contour">Renvoyer le courriel</button>
+            </form>
+          {% else %}
+            {#
+              En mode reinitialiser, `action` est VIDE : le formulaire poste sur
+              l'URL de la page, celle du lien du courriel, qui porte le jeton
+              dans sa requete. Le jeton ne passe donc jamais dans le HTML rendu
+              — ni champ cache, ni script — et un lecteur de courriel qui
+              ouvrirait le lien pour le verifier ne le consomme pas : seul le
+              POST le fait.
+            #}
+            <form method="post"
+                  action="{% if mode == 'creer' %}/creer{% elif mode == 'oublie' %}/oublie{% elif mode == 'reinitialiser' %}{% else %}/entrer{% endif %}"
+                  class="porte__champs">
+              {% if mode != 'reinitialiser' %}
+              <div>
+                <label class="porte__etiquette" for="courriel">Adresse courriel</label>
+                <span class="champ">
+                  <input id="courriel" name="courriel" type="email" required autocomplete="email"
+                         autocapitalize="none" spellcheck="false" autofocus
+                         value="{{ courriel or '' }}" placeholder="toi@exemple.fr">
+                </span>
+              </div>
+              {% endif %}
 
-            <div>
-              <label class="porte__etiquette" for="motdepasse">Mot de passe</label>
-              <span class="champ">
-                <input id="motdepasse" name="motdepasse" type="password" required
-                       autocomplete="{% if mode == 'creer' %}new-password{% else %}current-password{% endif %}"
-                       minlength="{% if mode == 'creer' %}10{% else %}1{% endif %}"
-                       placeholder="{% if mode == 'creer' %}dix caractères au minimum{% else %}··········{% endif %}">
-              </span>
-            </div>
+              {% if mode != 'oublie' %}
+              <div>
+                <label class="porte__etiquette" for="motdepasse">
+                  {% if mode == 'reinitialiser' %}Nouveau mot de passe{% else %}Mot de passe{% endif %}
+                </label>
+                <span class="champ">
+                  <input id="motdepasse" name="motdepasse" type="password" required
+                         autocomplete="{% if mode in ('creer', 'reinitialiser') %}new-password{% else %}current-password{% endif %}"
+                         minlength="{% if mode in ('creer', 'reinitialiser') %}10{% else %}1{% endif %}"
+                         {% if mode == 'reinitialiser' %}autofocus{% endif %}
+                         placeholder="{% if mode in ('creer', 'reinitialiser') %}dix caractères au minimum{% else %}··········{% endif %}">
+                </span>
+              </div>
+              {% endif %}
 
-            <button type="submit" class="btn btn--plein">
-              {% if mode == 'creer' %}Créer mon compte{% else %}Entrer{% endif %}
-            </button>
-          </form>
+              <button type="submit" class="btn btn--plein">
+                {% if mode == 'creer' %}Créer mon compte
+                {% elif mode == 'oublie' %}Envoyer le lien
+                {% elif mode == 'reinitialiser' %}Changer mon mot de passe
+                {% else %}Entrer{% endif %}
+              </button>
+              {% if mode == 'creer' %}
+                <p class="porte__accord">En créant un compte, tu acceptes
+                  <a href="/conditions">les conditions</a> et
+                  <a href="/confidentialite">la politique de confidentialité</a>.</p>
+              {% endif %}
+            </form>
+          {% endif %}
 
           <p class="porte__pied">
             {% if mode == 'creer' %}
-              Déjà un compte&nbsp;? <a href="/entrer">Entrer</a>
+              <span>Déjà un compte&nbsp;? <a href="/entrer">Entrer</a></span>
+            {% elif mode == 'confirme' %}
+              <span><a href="/entrer">Entrer</a></span>
+              <span><a href="/oublie">Mot de passe oublié&nbsp;?</a></span>
+            {% elif mode in ('oublie', 'reinitialiser') %}
+              <span><a href="/entrer">Revenir à l’entrée</a></span>
             {% else %}
-              Pas encore de compte&nbsp;? <a href="/creer">En créer un</a>
+              <span>Pas encore de compte&nbsp;? <a href="/creer">En créer un</a></span>
+              <span><a href="/oublie">Mot de passe oublié&nbsp;?</a></span>
             {% endif %}
           </p>
         </div>
@@ -144,6 +216,7 @@
       {#
         Dit une fois, ici, parce que c'est ici qu'on decide de confier ses
         donnees. Ce n'est pas une mention legale : c'est ce que le code fait.
+        Les mentions, elles, sont dans le pied.
       #}
       <p class="porte__note">
         Ton mot de passe ne transite que vers l’authentification&nbsp;: Qandi ne le
@@ -152,6 +225,8 @@
       </p>
     </div>
   </main>
+
+  {% include "_pied.html" %}
 </div>
 
 <script>

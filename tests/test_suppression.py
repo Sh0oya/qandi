@@ -17,6 +17,7 @@ import re
 import shutil
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -29,6 +30,7 @@ from test_quota import OFFRE, PAYLOAD, PRODUIT, PROFIL     # noqa: E402
 from test_web import Socle                                 # noqa: E402
 
 from cvgen.app import compte                               # noqa: E402
+from cvgen.app.comptes import _iso                         # noqa: E402
 from cvgen.app.espace import HorsLocataire                 # noqa: E402
 
 DEPUIS_QANDI = {"Sec-Fetch-Site": "same-origin"}
@@ -115,6 +117,26 @@ class Suppression(Socle):
         self.assertIsNone(self.comptes.reprendre(self.alice.id))
         self.assertIsNone(self.comptes.client_vivant(self.alice.utilisateur))
         self.assertEqual(self.client.get("/api/etat").status_code, 401)
+
+    def test_1d_le_cookie_n_est_pas_repose_par_dessus_son_effacement(self):
+        """Le cas courant : on lit Reglages, on hesite, on supprime — `vue_le`
+        a plus de cinq minutes, `reprendre` leve `repose`, et le middleware
+        ajoutait un second Set-Cookie de trente jours apres l'effacement. Le
+        navigateur gardait le dernier : un cookie mort, et « ta session a
+        expire » a la visite suivante, pour un compte qu'on venait de
+        supprimer."""
+        ligne = next(l for l in self.base.tables["session"]
+                     if l["empreinte"] == self.alice.empreinte)
+        ligne["vue_le"] = _iso(time.time() - 10 * 60)
+        r = self._supprimer()
+        self.assertEqual(r.status_code, 200, r.text)
+        # UN SEUL Set-Cookie, et c'est l'effacement : un navigateur applique
+        # le dernier. (Le pot de cookies du client de test ne joue pas ce
+        # role — il garde celui pose a la main quel que soit l'en-tete — donc
+        # c'est l'en-tete qui est verifie, pas la visite suivante.)
+        biscuits = r.headers.get_list("set-cookie")
+        self.assertEqual(len(biscuits), 1, biscuits)
+        self.assertIn("max-age=0", biscuits[0].lower())
 
     def test_1b_le_bucket_se_vide_sous_le_client_de_la_personne(self):
         """Jamais sous la cle de service : la liste et le retrait sont

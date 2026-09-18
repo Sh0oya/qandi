@@ -67,9 +67,13 @@
   .source__nom { font-size: var(--t-base); font-weight: 500; }
   .source p { margin: 3px 0 0; font-size: 14px; line-height: 1.6; color: var(--encre-2); }
 
-  /* --- la suppression du compte : le champ et le bouton sur une ligne --- */
+  /* --- le compte : les champs et le bouton sur une ligne, qui se replie --- */
   .compte { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 18px; }
   .compte .champ { flex: 1 1 220px; max-width: 340px; }
+  /* Les deux gestes de « Mon compte » sont deux sous-titres dans un panneau,
+     pas deux panneaux : c'est le meme objet, le compte, vu de deux cotes. */
+  .compte__titre { margin: 26px 0 0; font-size: var(--t-lg); line-height: 1.25; }
+  .compte__titre:first-child { margin-top: 0; }
 
   @media (max-width: 720px) {
     .reglages { margin-top: 30px; padding: 0 18px; }
@@ -316,7 +320,56 @@
     </div>
   </section>
 
-  <!-- 6. Supprimer mon compte ---------------------------------------------- -->
+  <!-- 6. Mon compte -------------------------------------------------------- -->
+  {#
+    LES DEUX GESTES QUI MANQUAIENT : un mot de passe compromis, ou une adresse
+    pro qui ferme apres l'embauche, condamnaient le compte — Reglages n'offrait
+    que la suppression. Memes gardes qu'elle : le mot de passe retape, et une
+    requete qui vient de Qandi (Sec-Fetch-Site). Bandeau neutre : le compte
+    n'est pas un etat d'avancement, ni ce qui attend, ni un refus.
+  #}
+  <section class="panneau panneau--b" aria-labelledby="t-moncompte">
+    <div class="bandeau">
+      <h2 id="t-moncompte">Mon compte</h2>
+      <p>{{ moi.courriel }}</p>
+    </div>
+    <div class="panneau__corps">
+      <h3 class="compte__titre" id="t-mdp">Changer de mot de passe</h3>
+      <p class="panneau__mot">L’actuel, puis le nouveau — dix caractères au minimum. Tes autres
+         sessions seront fermées&nbsp;; celle-ci reste ouverte.</p>
+      <div class="compte" aria-labelledby="t-mdp">
+        <span class="champ">
+          <input id="mdp-actuel" type="password" autocomplete="current-password"
+                 placeholder="Mot de passe actuel" aria-label="Mot de passe actuel">
+        </span>
+        <span class="champ">
+          <input id="mdp-nouveau" type="password" autocomplete="new-password" minlength="10"
+                 placeholder="Nouveau mot de passe" aria-label="Nouveau mot de passe">
+        </span>
+        <button type="button" class="btn btn--contour" id="mdp-changer" disabled>Changer</button>
+      </div>
+      <div id="mdp-retour"></div>
+
+      <h3 class="compte__titre" id="t-courriel">Changer d’adresse</h3>
+      <p class="panneau__mot">Un courriel de confirmation part vers la nouvelle adresse&nbsp;; rien ne
+         change tant que tu ne l’as pas ouvert. C’est l’adresse pour entrer&nbsp;: celle où
+         arrivent tes CV se règle à part, dans Profil.</p>
+      <div class="compte" aria-labelledby="t-courriel">
+        <span class="champ">
+          <input id="courriel-nouveau" type="email" autocomplete="email" autocapitalize="none"
+                 spellcheck="false" placeholder="Nouvelle adresse" aria-label="Nouvelle adresse">
+        </span>
+        <span class="champ">
+          <input id="courriel-mdp" type="password" autocomplete="current-password"
+                 placeholder="Ton mot de passe" aria-label="Ton mot de passe">
+        </span>
+        <button type="button" class="btn btn--contour" id="courriel-changer" disabled>Envoyer la confirmation</button>
+      </div>
+      <div id="courriel-retour"></div>
+    </div>
+  </section>
+
+  <!-- 7. Supprimer mon compte ---------------------------------------------- -->
   {#
     FAMILLE TERRE : c'est une limite, la derniere. Pas de confirm() natif — la
     confirmation est le mot de passe retape, et le bouton dort tant que le

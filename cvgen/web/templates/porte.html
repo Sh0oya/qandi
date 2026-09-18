@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="fr" data-theme="clair">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Qandi — un CV et une lettre pour chaque offre, sans rien inventer</title>
+  <meta name="description" content="Qandi transforme une offre d’emploi en un CV et une lettre adaptés à cette offre, note l’offre sur deux axes, et suit la candidature jusqu’à sa réponse. Il n’invente jamais rien sur toi.">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='15' fill='%23456135'/><text x='16' y='23' font-size='20' font-family='Georgia,serif' fill='%23f4f0e2' text-anchor='middle'>Q</text></svg>">
+  {# Le jeton d'un lien de courriel vit dans l'URL de /reinitialiser, et les
+     polices viennent encore de Google : aucun referrer ne sort d'ici, quel que
+     soit le reglage du navigateur — jusqu'a ce qu'elles soient auto-hebergees. #}
+  <meta name="referrer" content="same-origin">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&family=Hanken+Grotesk:wght@400;500;600&family=DM+Mono:wght@400;500&display=swap">
+  <link rel="stylesheet" href="/static/atelier.css">
+  <link rel="stylesheet" href="/static/mise-en-page.css">
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem("qandi-theme");
+        document.documentElement.dataset.theme = t === "sombre" ? "sombre" : "clair";
+      } catch (e) { /* navigation privee : on reste en clair */ }
+    })();
+  </script>
+</head>
+<body>
+
+{#
+  LA PAGE PUBLIQUE. C'est la premiere chose qu'un inconnu voit : avant, il
+  tombait sur le formulaire « Entrer » et rien ne lui disait ce que fait Qandi.
+  Sans base.html, comme entrer.html, et pour la meme raison : il n'y a encore
+  personne derriere. La route `/` ne la rend qu'a quelqu'un sans session ;
+  quelqu'un d'entre est envoye a son tableau.
+
+  PAS DE PRIX. L'abonnement n'existe pas dans le code : une page qui annonce
+  19 euros pour un bouton qui n'encaisse rien ment. Le prix viendra avec lui.
+  Et rien que le cahier des charges ne garantisse : trois blocs, ce que font
+  les donnees, deux boutons.
+#}
+<style>
+  .public { width: 100%; max-width: 860px; padding: 24px 0 8px; }
+  .public h1 { font: 400 var(--t-3xl)/1.14 var(--serif); margin: 0; max-width: 18ch; }
+  .public__chapeau { margin: 18px 0 0; max-width: 58ch; font-size: 17px; line-height: 1.65;
+                     color: var(--encre-2); }
+  .public__chapeau strong { color: var(--encre); font-weight: 500; }
+
+  .public__blocs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+                   gap: 18px; margin-top: 36px; }
+  .public__blocs .panneau__corps { padding: 18px 22px 22px; }
+  .public__blocs h2 { font-size: var(--t-lg); line-height: 1.25; }
+  .public__blocs p { margin: 0; font-size: 14.5px; line-height: 1.62; color: var(--encre-2); }
+  /* Le bandeau des trois blocs : un mot en mono, comme une etiquette. */
+  .public__blocs .bandeau { padding: 14px 22px 12px; }
+  .public__blocs .bandeau span { font: 500 var(--t-xs)/1 var(--mono); letter-spacing: .06em;
+                                 text-transform: uppercase; color: var(--encre-2); }
+
+  .public__actions { display: flex; flex-wrap: wrap; gap: 12px; align-items: center;
+                     margin-top: 34px; }
+  .public__donnees { margin: 26px 0 0; max-width: 64ch; font-size: 14px; line-height: 1.65;
+                     color: var(--encre-2); }
+
+  @media (max-width: 800px) {
+    .public__blocs { grid-template-columns: minmax(0, 1fr); }
+  }
+  @media (max-width: 560px) {
+    .public h1 { font-size: var(--t-2xl); }
+    .public__chapeau { font-size: 16px; }
+  }
+</style>
+
+<div class="porte">
+  <header class="porte__entete">
+    <a class="marque" href="/">Qand<span>i</span></a>
+    <button class="theme" id="theme" aria-label="Basculer le thème" title="Basculer clair / sombre">
+      <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor"
+           stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M15.5 12.2A6.5 6.5 0 0 1 7.8 4.5a6.5 6.5 0 1 0 7.7 7.7Z"></path>
+      </svg>
+    </button>
+  </header>
+
+  <main class="porte__corps">
+    <div class="public">
+      <h1>Une offre. Un CV et une lettre qui ne disent rien que ton profil ne prouve.</h1>
+      <p class="public__chapeau">
+        Qandi transforme une offre d’emploi en un CV et une lettre adaptés à cette
+        offre, note l’offre sur deux axes, et suit la candidature jusqu’à sa réponse.
+        <strong>Il n’invente jamais rien sur toi</strong>&nbsp;: ce qu’il ne peut pas
+        étayer, il le laisse en blanc et te le demande. Il ne postule à la place de
+        personne&nbsp;: peu de candidatures, vérifiables.
+      </p>
+
+      <div class="public__blocs">
+        {# Avocat : l'avancement — le document qui part. #}
+        <section class="panneau" aria-labelledby="p-cv">
+          <div class="bandeau bandeau--avocat"><span>Une offre → un CV</span></div>
+          <div class="panneau__corps">
+            <h2 id="p-cv">Taillé pour l’offre, tiré de ton profil</h2>
+            <p>Ton profil vient de tes CV déposés, relus ligne à ligne avec la phrase
+               d’où chaque élément sort. Une compétence que l’offre demande et que ton
+               profil n’a pas ne va pas dans le CV&nbsp;: elle t’est signalée.</p>
+          </div>
+        </section>
+        {# Turquoise : la trajectoire — la seconde des deux notes. #}
+        <section class="panneau panneau--b" aria-labelledby="p-notes">
+          <div class="bandeau bandeau--turquoise"><span>Deux notes</span></div>
+          <div class="panneau__corps">
+            <h2 id="p-notes">Le match aujourd’hui, la trajectoire à deux ans</h2>
+            <p>Chaque offre est notée deux fois&nbsp;: ce que tu couvres maintenant, et
+               ce que ce poste construirait vers là où tu veux aller. Les notes sont
+               additionnées en Python, jamais annoncées par le modèle.</p>
+          </div>
+        </section>
+        {# Moutarde : ce qui attend — la reponse. #}
+        <section class="panneau" aria-labelledby="p-suivi">
+          <div class="bandeau bandeau--moutarde"><span>Un suivi</span></div>
+          <div class="panneau__corps">
+            <h2 id="p-suivi">Jusqu’à la réponse</h2>
+            <p>Repérée, postulée, entretien, offre&nbsp;: un tableau, et les
+               candidatures restées sans réponse qui remontent d’elles-mêmes quand il
+               est temps de relancer.</p>
+          </div>
+        </section>
+      </div>
+
+      <div class="public__actions">
+        <a class="btn btn--plein" href="/creer">Créer un compte</a>
+        <a class="btn btn--contour" href="/entrer">Entrer</a>
+      </div>
+
+      {#
+        Une ligne, pas une politique : ce que le code fait. Le detail est dans
+        Confidentialite, en pied de page.
+      #}
+      <p class="public__donnees">
+        Tes CV et le texte des offres sont envoyés au modèle qui rédige (Claude,
+        d’Anthropic) et, si tu le demandes, à ta propre boîte. Ton profil, tes
+        offres et tes CV ne sont lisibles que par ton compte&nbsp;; supprimer le
+        compte efface tout.
+        <a href="/confidentialite">Le détail</a>.
+      </p>
+    </div>
+  </main>
+
+  {% include "_pied.html" %}
+</div>
+
+<script>
+  (function () {
+    var b = document.getElementById("theme");
+    if (!b) return;
+    b.addEventListener("click", function () {
+      var r = document.documentElement;
+      var suivant = r.dataset.theme === "sombre" ? "clair" : "sombre";
+      r.dataset.theme = suivant;
+      try { localStorage.setItem("qandi-theme", suivant); } catch (e) { /* rien */ }
+    });
+  })();
+</script>
+</body>
+</html>

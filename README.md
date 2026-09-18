@@ -102,6 +102,28 @@ clé de service : sans `SUPABASE_SERVICE_KEY`, ou sans cette migration, elles
 retombent en mémoire et **un redémarrage du serveur déconnecte tout le monde**.
 Le serveur le dit au démarrage, `python -m cvgen doctor` aussi.
 
+**Les courriels de compte** (confirmation d'inscription, mot de passe oublié,
+changement d'adresse) sont envoyés par Supabase Auth, et leurs liens doivent
+revenir sur Qandi avec le jeton dans la *requête* — le `{{ .ConfirmationURL }}`
+des gabarits par défaut met le jeton en fragment `#access_token`, que le serveur
+ne voit jamais. À régler dans le tableau de bord, Authentication :
+
+- **URL Configuration** : « Site URL » = `QANDI_URL` (voir `.env.example`), et
+  la même adresse dans « Redirect URLs » ;
+- **Email Templates → Confirm signup** : le lien devient
+  `{{ .SiteURL }}/confirme?token_hash={{ .TokenHash }}&type=signup` ;
+- **Email Templates → Reset password** :
+  `{{ .SiteURL }}/reinitialiser?token_hash={{ .TokenHash }}&type=recovery` ;
+- **Email Templates → Change email address** :
+  `{{ .SiteURL }}/confirme?token_hash={{ .TokenHash }}&type=email_change` ;
+- **SMTP** : l'expéditeur intégré de Supabase est limité (quelques envois par
+  heure, et seulement vers les membres de l'organisation) ; brancher un SMTP
+  dans Authentication → SMTP Settings avant d'ouvrir à un inconnu.
+
+Sans ces réglages, l'inscription reste possible mais le lien du courriel
+n'aboutit sur aucune page de Qandi. Le pied de page et les mentions lisent
+`QANDI_CONTACT` ; `python -m cvgen doctor` dit ce qui manque.
+
 Un compte se supprime depuis Réglages, mot de passe retapé : le bucket est vidé
 sous le RLS de la personne, le compte part par `auth.admin.delete_user` (les
 cascades effacent les six tables, sessions comprises), puis `donnees/<uid>/`.

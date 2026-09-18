@@ -74,7 +74,8 @@
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(corps)
-    }).then(function (r) {
+    }).then(window.Atelier.sur401)       // session morte : retour a l'entree
+      .then(function (r) {
       return r.json().catch(function () { return {}; }).then(function (d) {
         if (!r.ok) throw new Error(d.detail || ("le serveur a répondu " + r.status));
         return d;

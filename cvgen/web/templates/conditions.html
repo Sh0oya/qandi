@@ -1,0 +1,65 @@
+{% extends "chantier.html" %}
+{% block titre %}Conditions — Qandi{% endblock %}
+
+{% block contenu %}
+{#
+  Ce que Qandi fait et ne fait pas, tel que le code le garantit. Le prix et
+  l'abonnement n'existent pas dans le code : ils restent entre crochets, comme
+  l'editeur. Une case a cocher n'est pas demandee a l'inscription (decision
+  produit) : la phrase sous « Creer mon compte » renvoie ici.
+#}
+{% set adresse = contact() %}
+<h1>Conditions d’utilisation</h1>
+<p>En créant un compte, tu acceptes ce qui suit. C’est court, parce que Qandi fait
+   peu de choses, et les fait de façon vérifiable.</p>
+
+<h2>Ce que Qandi fait</h2>
+<p>Il transforme une offre d’emploi en un CV et une lettre adaptés à cette offre,
+   note l’offre sur deux axes, et suit la candidature jusqu’à sa réponse. Il
+   n’invente rien sur toi&nbsp;: ce qu’il ne peut pas étayer par ton profil, il le
+   laisse en blanc et te le demande. Les notes sont calculées par le code, jamais
+   annoncées par le modèle.</p>
+
+<h2>Ce que Qandi ne fait pas</h2>
+<ul>
+  <li>Il ne postule à ta place nulle part, et n’envoie rien à un employeur.</li>
+  <li>Il ne lit rien automatiquement sur LinkedIn&nbsp;: une offre LinkedIn se colle à
+      la main.</li>
+  <li>Il ne garantit ni une réponse, ni un entretien, ni un poste. Un CV rédigé est
+      une proposition&nbsp;: tu le relis avant de l’envoyer.</li>
+</ul>
+
+<h2>Ce qui est attendu de toi</h2>
+<ul>
+  <li>Un compte pour une personne, avec une adresse que tu peux lire&nbsp;: c’est là
+      qu’arrivent les liens de récupération. L’adresse où arrivent tes CV se règle
+      à part, dans Profil.</li>
+  <li>Des documents qui sont les tiens. Ce que tu déposes et ce que tu réponds
+      devient ton profil&nbsp;; ce que tu envoies ensuite à un employeur t’engage, pas
+      Qandi.</li>
+  <li>Un usage raisonnable&nbsp;: un plafond de CV rédigés par mois s’applique à chaque
+      compte et s’affiche dans Réglages. Chaque rédaction est un appel modèle payé.</li>
+</ul>
+
+<h2>Ton compte</h2>
+<p>Tu peux changer ton mot de passe et ton adresse depuis Réglages, et supprimer
+   ton compte à tout moment, mot de passe retapé&nbsp;: tout ce qu’il porte est effacé
+   immédiatement (voir <a href="/confidentialite">Confidentialité</a>). Une session
+   inactive depuis trente jours se ferme d’elle-même.</p>
+
+<h2>Prix et abonnement</h2>
+<p><span class="a-remplir">[Prix, durée, résiliation et droit de rétractation — à
+   définir quand l’abonnement existera. Aucun paiement n’est demandé aujourd’hui.]</span></p>
+
+<h2>Disponibilité et responsabilité</h2>
+<p>Qandi est fourni tel quel. Il dépend de services tiers (le modèle d’Anthropic,
+   France Travail, l’hébergeur) qui peuvent être indisponibles&nbsp;: une rédaction
+   qui échoue est dite, avec son motif, et ne compte pas dans le plafond. L’éditeur
+   ne peut pas être tenu responsable du contenu que tu choisis d’envoyer à un
+   employeur.</p>
+
+<h2>Éditeur et contact</h2>
+<p><span class="a-remplir">[Éditeur : nom, statut, adresse]</span></p>
+<p>{% if adresse %}<a href="mailto:{{ adresse }}">{{ adresse }}</a>{% else %}
+   <span class="a-remplir">[Contact]</span>{% endif %}</p>
+{% endblock %}

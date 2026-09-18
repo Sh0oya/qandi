@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="fr" data-theme="clair">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block titre %}Qandi{% endblock %}</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='15' fill='%23456135'/><text x='16' y='23' font-size='20' font-family='Georgia,serif' fill='%23f4f0e2' text-anchor='middle'>Q</text></svg>">
+  {# Le jeton d'un lien de courriel vit dans l'URL de /reinitialiser, et les
+     polices viennent encore de Google : aucun referrer ne sort d'ici, quel que
+     soit le reglage du navigateur — jusqu'a ce qu'elles soient auto-hebergees. #}
+  <meta name="referrer" content="same-origin">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&family=Hanken+Grotesk:wght@400;500;600&family=DM+Mono:wght@400;500&display=swap">
+  <link rel="stylesheet" href="/static/atelier.css">
+  <link rel="stylesheet" href="/static/mise-en-page.css">
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem("qandi-theme");
+        document.documentElement.dataset.theme = t === "sombre" ? "sombre" : "clair";
+      } catch (e) { /* navigation privee : on reste en clair */ }
+    })();
+  </script>
+</head>
+<body>
+
+{#
+  LA COQUILLE DES PAGES DE TEXTE : l'aide, la confidentialite, les conditions,
+  les mentions, la page introuvable, la panne. Elles se lisent sans session,
+  donc sans base.html (onglets, compteur, adresse : il n'y a personne a
+  montrer). La meme coquille `.porte` que l'entree et la page publique, et le
+  bloc `.chantier` de la feuille commune — qui existait sans usage.
+#}
+<div class="porte">
+  <header class="porte__entete">
+    <a class="marque" href="/">Qand<span>i</span></a>
+    <button class="theme" id="theme" aria-label="Basculer le thème" title="Basculer clair / sombre">
+      <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor"
+           stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M15.5 12.2A6.5 6.5 0 0 1 7.8 4.5a6.5 6.5 0 1 0 7.7 7.7Z"></path>
+      </svg>
+    </button>
+  </header>
+
+  <main class="chantier">
+    {% block contenu %}{% endblock %}
+  </main>
+
+  {% include "_pied.html" %}
+</div>
+
+<script>
+  (function () {
+    var b = document.getElementById("theme");
+    if (!b) return;
+    b.addEventListener("click", function () {
+      var r = document.documentElement;
+      var suivant = r.dataset.theme === "sombre" ? "clair" : "sombre";
+      r.dataset.theme = suivant;
+      try { localStorage.setItem("qandi-theme", suivant); } catch (e) { /* rien */ }
+    });
+  })();
+</script>
+</body>
+</html>

@@ -73,9 +73,13 @@ class Vocabulaire(unittest.TestCase):
             for bloc in re.findall(r"<style[^>]*>(.*?)</style>", source, re.S):
                 locales |= _classes_definies(bloc)
 
-            # Un gabarit qui etend base.html voit aussi le <style> de base.html.
-            if "{% extends" in source:
-                base = (GABARITS / "base.html").read_text(encoding="utf-8")
+            # Un gabarit qui etend un parent voit aussi le <style> de ce
+            # parent — base.html pour l'application, chantier.html pour les
+            # pages de texte. Le parent est LU dans le `extends`, pas suppose :
+            # une page qui etend chantier.html ne voit pas base.html.
+            parent = re.search(r'{%\s*extends\s+"([^"]+)"\s*%}', source)
+            if parent:
+                base = (GABARITS / parent.group(1)).read_text(encoding="utf-8")
                 for bloc in re.findall(r"<style[^>]*>(.*?)</style>", base, re.S):
                     locales |= _classes_definies(bloc)
 

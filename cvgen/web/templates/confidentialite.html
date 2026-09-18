@@ -1,0 +1,80 @@
+{% extends "chantier.html" %}
+{% block titre %}Confidentialité — Qandi{% endblock %}
+
+{% block contenu %}
+{#
+  LE CONTENU NE S'INVENTE PAS. Chaque phrase ci-dessous decrit ce que le code
+  fait (cvgen/app/comptes.py, compte.py, profile.py, depot.py, tracking.py,
+  adapters/llm.py, adapters/offers, adapters/mail.py). Ce que seul l'auteur
+  sait — l'editeur, l'hebergeur, la region du projet Supabase, l'adresse de
+  contact — reste entre crochets, en terre, jusqu'a ce qu'il le remplisse.
+  Une page qui affirme ce que le code ne fait pas est une page qui ment.
+#}
+{% set adresse = contact() %}
+<h1>Confidentialité</h1>
+<p>Ce que Qandi garde de toi, à qui il l’envoie, combien de temps, et comment
+   tout s’efface. C’est ce que le code fait, pas une intention.</p>
+
+<h2>Ce qui est collecté</h2>
+<ul>
+  <li><strong>Ton adresse courriel et ton mot de passe</strong>, tenus par le service
+      d’authentification (Supabase Auth). Qandi ne stocke pas ton mot de passe, ne
+      le journalise pas, et ne le voit qu’en transit vers ce service.</li>
+  <li><strong>Ton profil</strong>&nbsp;: nom, titre, localisation, courriel de contact,
+      téléphone, liens, expériences, formation, langues, technologies — ce que tu
+      as saisi ou accepté depuis un CV relu, et tes réponses aux questions.</li>
+  <li><strong>Tes CV déposés</strong>&nbsp;: le texte extrait (jusqu’à dix documents), et un
+      corpus de tes formulations d’au plus 120&nbsp;000 signes, d’où le modèle tire
+      tes mots.</li>
+  <li><strong>Les offres</strong> que tu colles, envoies par lien ou captures avec
+      l’extension, et <strong>tes candidatures</strong>&nbsp;: l’étape, les notes, le CV et
+      la lettre rédigés (PDF), les mots-clés repris et ce qui manquait.</li>
+  <li><strong>Une empreinte de la clé d’extension</strong> si tu en crées une (jamais la
+      clé en clair), et <strong>tes sessions</strong>&nbsp;: une empreinte d’identifiant,
+      les jetons d’accès et de rafraîchissement, ton adresse et la date de
+      dernière visite.</li>
+</ul>
+<p>Un seul cookie, <span class="mono">qandi_session</span>&nbsp;: un identifiant opaque,
+   inaccessible aux scripts, sans jeton dedans. Le thème clair ou sombre reste dans
+   ton navigateur. Aucune mesure d’audience, aucun traceur.</p>
+
+<h2>À qui c’est envoyé</h2>
+<ul>
+  <li><strong>Anthropic (Claude)</strong>, le modèle qui lit tes CV, pose les questions
+      et rédige&nbsp;: il reçoit le texte de tes CV, ton profil, tes réponses et le
+      texte de l’offre — le temps de l’appel, pour cette rédaction.</li>
+  <li><strong>France Travail</strong>, pour la veille&nbsp;: il ne reçoit que les requêtes
+      de recherche (les intitulés que tu vises et ta localisation), jamais ton CV.</li>
+  <li><strong>Supabase</strong>, qui héberge la base, l’authentification et les
+      documents. <span class="a-remplir">[Région du projet Supabase]</span></li>
+  <li><strong>Ta propre boîte courriel</strong>, quand un CV rédigé t’est envoyé, par le
+      compte d’envoi de l’exploitant&nbsp;: le CV envoyé y transite, comme tout
+      courriel chez son expéditeur.</li>
+  <li><strong>Google Fonts</strong>, d’où les polices sont chargées à chaque page&nbsp;: ton
+      adresse IP leur est visible. Elles seront hébergées avec Qandi.</li>
+</ul>
+<p>LinkedIn ne reçoit rien et rien n’y est lu automatiquement. Aucune offre
+   n’est jamais envoyée à un employeur à ta place.</p>
+
+<h2>Qui peut lire</h2>
+<p>Ton compte, et lui seul. Ce n’est pas une promesse de code&nbsp;: la base refuse
+   (<em>row level security</em>) toute lecture qui ne vient pas de ta session. Un
+   filtre oublié dans l’application ne rend rien.</p>
+
+<h2>Combien de temps</h2>
+<p>Tant que ton compte existe. Une session inactive tombe après trente jours. Les
+   sessions vivent dans la base pour survivre à un redémarrage du serveur.</p>
+
+<h2>Effacer</h2>
+<p>Depuis Réglages, mot de passe retapé&nbsp;: profil, corpus, CV déposés,
+   candidatures, PDF, questions, clé d’extension et sessions partent immédiatement,
+   et le compte avec. Ce qui reste hors de portée&nbsp;: les CV déjà envoyés dans ta
+   boîte, et la clé copiée dans les options de l’extension Chrome. Tu corriges ton
+   profil et ta cible à tout moment depuis Profil.</p>
+
+<h2>Responsable et contact</h2>
+<p><span class="a-remplir">[Éditeur : nom, statut, adresse]</span></p>
+<p>{% if adresse %}Pour toute question sur tes données&nbsp;:
+   <a href="mailto:{{ adresse }}">{{ adresse }}</a>.{% else %}
+   <span class="a-remplir">[Contact]</span>{% endif %}</p>
+{% endblock %}

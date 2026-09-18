@@ -79,6 +79,9 @@
   function sonder() {
     if (document.hidden) { planifier(4000); return; }   // rien a peindre, on lache la main
     fetch("/api/file", { headers: { accept: "application/json" } })
+      // Un 401 ici veut dire que la session est morte pendant qu'on
+      // regardait la page : atelier.js renvoie a l'entree, pas une panne.
+      .then(window.Atelier.sur401)
       .then(function (r) {
         if (!r.ok) throw new Error(r.status);
         return r.json();

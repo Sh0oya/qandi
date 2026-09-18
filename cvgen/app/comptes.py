@@ -90,9 +90,57 @@ MOT_DE_PASSE_MINIMUM = 10
 
 EMPREINTE_HEX = re.compile(r"^[0-9a-f]{64}$")
 
+# Les trois genres de lien qu'un courriel de Supabase Auth peut porter, et que
+# la route /confirme accepte. Tout autre `type` est un lien qu'on ne connait
+# pas — jamais transmis tel quel a `verify_otp`.
+GENRES_DE_LIEN = ("signup", "recovery", "email_change")
+
+# LES PHRASES MONTREES. Ce sont des textes pour la personne, pas du code : elles
+# portent leurs accents, leur majuscule et leur point, comme le reste de la
+# porte. Elles sont nommees pour que le double de test dise exactement la meme
+# chose que le vrai code — deux formulations, c'est une qui derive.
+REFUS_ENTREE = "Adresse ou mot de passe incorrect."
+ADRESSE_INVALIDE = "Il manque une adresse courriel valide."
+MOT_DE_PASSE_COURT = f"Choisis un mot de passe d’au moins {MOT_DE_PASSE_MINIMUM} caractères."
+TROP_DE_TENTATIVES = "Trop de tentatives, réessaie dans quelques minutes."
+NON_CONFIRMEE = ("Ton adresse n’est pas encore confirmée : ouvre le courriel reçu, "
+                 "ou demande-le à nouveau.")
+CONNEXION_ECHOUEE = "La connexion a échoué."
+LIEN_PERIME = ("Ce lien a déjà servi ou a expiré. Si ton adresse est confirmée, entre "
+               "avec ton mot de passe ; sinon, demande un nouveau courriel.")
+LIEN_SANS_SESSION = ("Ce lien est pris en compte. S’il reste un courriel à ouvrir sur "
+                     "l’autre adresse, ouvre-le aussi, puis entre.")
+MEME_MOT_DE_PASSE = "Le nouveau mot de passe est le même que l’ancien."
+MEME_ADRESSE = "C’est déjà l’adresse de ton compte."
+
 
 class CompteRefuse(RuntimeError):
     """Porte une phrase destinee a l'utilisateur, en francais, deja lisible."""
+
+
+class MotDePasseFaux(CompteRefuse):
+    """Le mot de passe retape n'est pas celui du compte. Un refus a part : la
+    route le rend en 403, pas en 400, comme la suppression de compte."""
+
+    def __init__(self) -> None:
+        super().__init__("Ce n’est pas ton mot de passe actuel.")
+
+
+@dataclass(frozen=True)
+class EnAttenteDeConfirmation:
+    """L'inscription a abouti sans ouvrir de session : un courriel doit etre
+    ouvert avant d'entrer. UN RESULTAT, PAS UNE EXCEPTION : c'est un succes, et
+    le rendre comme un refus (bloc terre, statut 400) faisait croire que
+    l'inscription avait echoue.
+
+    C'est AUSSI ce que rend `inscrire` quand l'adresse a deja un compte. La
+    porte d'entree refuse de dire si une adresse a un compte ; la porte de
+    creation ne peut pas le dire non plus, sinon c'est la meme information par
+    une autre fenetre. La phrase montree vaut pour les deux cas : « si cette
+    adresse n'a pas encore de compte, un courriel vient de partir ».
+    """
+
+    courriel: str
 
 
 @dataclass
@@ -114,6 +162,12 @@ class Session:
     vue_le: float
     empreinte: str = ""
     _client: Client | None = field(default=None, repr=False)
+    # LE COOKIE DOIT ETRE RE-POSE. `reprendre` vient de reecrire `vue_le` : la
+    # ligne vit trente jours de plus, mais le cookie, lui, garde le `max_age`
+    # de sa pose — quelqu'un qui vient tous les jours etait deconnecte au
+    # trente-et-unieme, par le navigateur, sans raison visible. Le drapeau est
+    # leve ici, lu par `web/app.py`, et baisse une fois le cookie re-pose.
+    repose: bool = field(default=False, repr=False)
 
     def __post_init__(self) -> None:
         if not self.empreinte and self.id:
@@ -140,22 +194,33 @@ def _message(exc: Exception) -> str:
     LE MEME REFUS POUR UN COURRIEL INCONNU ET UN MOT DE PASSE FAUX. Distinguer
     les deux dit a un inconnu si une adresse a un compte chez nous — sur un
     outil de recherche d'emploi, c'est une information qu'on ne donne pas.
+    « Already registered » n'a pas de phrase ici pour la meme raison : les
+    appelants qui peuvent le recevoir (`inscrire`, `changer_courriel`) le
+    reconnaissent avec `_deja_inscrit` et repondent comme au succes.
     """
     brut = str(getattr(exc, "message", "") or exc).lower()
     if "invalid login" in brut or "invalid credentials" in brut:
-        return "adresse ou mot de passe incorrect"
-    if "already registered" in brut or "already been registered" in brut:
-        return "un compte existe deja avec cette adresse"
+        return REFUS_ENTREE
     if "password" in brut and ("short" in brut or "weak" in brut or "least" in brut):
-        return f"mot de passe trop court : {MOT_DE_PASSE_MINIMUM} caracteres au minimum"
+        return MOT_DE_PASSE_COURT
     if "email" in brut and "invalid" in brut:
-        return "cette adresse ne ressemble pas a une adresse courriel"
+        return "Cette adresse ne ressemble pas à une adresse courriel."
     if "rate limit" in brut or "too many" in brut:
-        return "trop de tentatives, reessaie dans quelques minutes"
+        return TROP_DE_TENTATIVES
     if "confirm" in brut:
-        return ("compte cree : ouvre le courriel de confirmation avant "
-                "de te connecter")
-    return "la connexion a echoue"
+        # « Email not confirmed » a l'entree : la personne a cree son compte
+        # et n'a pas ouvert le courriel. Ce n'est pas un message
+        # d'inscription, c'est la marche a suivre.
+        return NON_CONFIRMEE
+    return CONNEXION_ECHOUEE
+
+
+def _deja_inscrit(exc: Exception) -> bool:
+    """Supabase dit qu'un compte existe avec cette adresse — ce qu'on ne
+    repete pas a la personne."""
+    brut = str(getattr(exc, "message", "") or exc).lower()
+    return ("already registered" in brut or "already been registered" in brut
+            or "already exists" in brut or getattr(exc, "code", "") == "email_exists")
 
 
 def _table_absente(exc: Exception) -> bool:
@@ -200,6 +265,8 @@ class Magasin(Protocol):
     def liberer_reservation(self, empreinte: str, ancien_rafraichir: str) -> None: ...
     def fermer(self, empreinte: str) -> None: ...
     def fermer_tout(self, utilisateur: str) -> None: ...
+    def fermer_autres(self, utilisateur: str, sauf: str) -> None: ...
+    def changer_courriel(self, utilisateur: str, courriel: str) -> None: ...
     def derniere_de(self, utilisateur: str) -> dict | None: ...
     def purger(self, avant: float) -> None: ...
 
@@ -267,6 +334,20 @@ class MagasinMemoire:
             for empreinte in [e for e, l in self._lignes.items()
                               if l["utilisateur"] == utilisateur]:
                 del self._lignes[empreinte]
+
+    def fermer_autres(self, utilisateur: str, sauf: str) -> None:
+        utilisateur = espace.valide(utilisateur)
+        with self._verrou:
+            for empreinte in [e for e, l in self._lignes.items()
+                              if l["utilisateur"] == utilisateur and e != sauf]:
+                del self._lignes[empreinte]
+
+    def changer_courriel(self, utilisateur: str, courriel: str) -> None:
+        utilisateur = espace.valide(utilisateur)
+        with self._verrou:
+            for ligne in self._lignes.values():
+                if ligne["utilisateur"] == utilisateur:
+                    ligne["courriel"] = courriel
 
     def derniere_de(self, utilisateur: str) -> dict | None:
         with self._verrou:
@@ -395,6 +476,20 @@ class MagasinBase:
     def fermer_tout(self, utilisateur: str) -> None:
         utilisateur = espace.valide(utilisateur)
         self._table().delete().eq("utilisateur", utilisateur).execute()
+
+    def fermer_autres(self, utilisateur: str, sauf: str) -> None:
+        # Les deux filtres sont valides : l'uid comme partout, et l'empreinte
+        # gardee comme dans `fermer` — un `neq` sur une chaine vide laisserait
+        # passer toutes les lignes de la personne, ce qui est `fermer_tout`,
+        # pas ceci.
+        utilisateur = espace.valide(utilisateur)
+        if not EMPREINTE_HEX.match(sauf or ""):
+            raise ValueError("empreinte de session mal formee")
+        self._table().delete().eq("utilisateur", utilisateur).neq("empreinte", sauf).execute()
+
+    def changer_courriel(self, utilisateur: str, courriel: str) -> None:
+        utilisateur = espace.valide(utilisateur)
+        self._table().update({"courriel": courriel}).eq("utilisateur", utilisateur).execute()
 
     def derniere_de(self, utilisateur: str) -> dict | None:
         # La meme regle que `fermer_tout` : ce qui passe sous la cle de service
@@ -526,49 +621,367 @@ class Comptes:
 
     # ----------------------------------------------------------- s'inscrire
 
-    def inscrire(self, courriel: str, motdepasse: str) -> Session:
-        courriel = (courriel or "").strip().lower()
-        if not courriel or "@" not in courriel:
-            raise CompteRefuse("il manque une adresse courriel valide")
-        if len(motdepasse or "") < MOT_DE_PASSE_MINIMUM:
-            raise CompteRefuse(
-                f"choisis un mot de passe d'au moins {MOT_DE_PASSE_MINIMUM} caracteres")
+    def _lien(self, chemin: str) -> str:
+        """L'adresse de retour que portera un courriel de Supabase : l'adresse
+        publique de Qandi, plus la route qui sait lire le jeton."""
+        return self.config.url_publique + chemin
 
+    def _inscrire_gotrue(self, courriel: str, motdepasse: str):
+        """L'UNIQUE COUTURE RESEAU de l'inscription : la reponse de `sign_up`,
+        ou l'erreur de Supabase telle quelle. La traduction en resultat ou en
+        refus vit dans `inscrire`, pour qu'un double ne la reecrive pas."""
         client = base.anonyme(self.config)
         try:
-            reponse = client.auth.sign_up({"email": courriel, "password": motdepasse})
-        except (AuthApiError, AuthError) as exc:
-            raise CompteRefuse(_message(exc)) from exc
+            return client.auth.sign_up({
+                "email": courriel, "password": motdepasse,
+                # Le lien du courriel de confirmation revient ICI, sur la
+                # route qui sait lire le jeton. Sans lui, Supabase renvoie
+                # sur sa « Site URL » avec le jeton en fragment `#…`, que le
+                # serveur ne voit jamais.
+                "options": {"email_redirect_to": self._lien("/confirme")},
+            })
         finally:
             base.fermer(client)
 
-        # SANS SESSION, LE COMPTE EXISTE MAIS LA PERSONNE N'ENTRE PAS. C'est le
-        # cas quand la confirmation par courriel est active sur le projet. Le
-        # dire franchement vaut mieux qu'un 500 ou qu'une page blanche.
+    def inscrire(self, courriel: str, motdepasse: str) -> Session | EnAttenteDeConfirmation:
+        """Cree le compte. Rend une `Session` quand la personne entre tout de
+        suite (confirmation par courriel desactivee sur le projet), et
+        `EnAttenteDeConfirmation` sinon — OU quand l'adresse a deja un compte.
+
+        LA FUITE QUI RESTE, ET POURQUOI. Quand la confirmation est desactivee,
+        une adresse neuve entre (303) et une adresse connue recoit la page
+        d'attente (200) : la difference se voit. Elle est inevitable — on ne
+        peut pas ouvrir une session a quelqu'un qui n'a pas le mot de passe
+        du compte existant — et c'est la raison de plus pour laisser la
+        confirmation active en ligne : Supabase y rend alors un utilisateur
+        factice sans erreur, et les deux cas sont indistinguables.
+        """
+        courriel = (courriel or "").strip().lower()
+        if not courriel or "@" not in courriel:
+            raise CompteRefuse(ADRESSE_INVALIDE)
+        if len(motdepasse or "") < MOT_DE_PASSE_MINIMUM:
+            raise CompteRefuse(MOT_DE_PASSE_COURT)
+
+        try:
+            reponse = self._inscrire_gotrue(courriel, motdepasse)
+        except (AuthApiError, AuthError) as exc:
+            if _deja_inscrit(exc):
+                return EnAttenteDeConfirmation(courriel)
+            raise CompteRefuse(_message(exc)) from exc
+
+        # SANS SESSION, LE COMPTE EXISTE MAIS LA PERSONNE N'ENTRE PAS : la
+        # confirmation par courriel est active. C'est un succes qui attend,
+        # pas un refus — il etait rendu en bloc terre et statut 400.
         if reponse.session is None or reponse.user is None:
-            raise CompteRefuse(
-                "compte cree. Ouvre le courriel de confirmation, puis reviens te connecter.")
+            return EnAttenteDeConfirmation(courriel)
         return self._ouvrir(reponse)
 
+    def _renvoyer_confirmation(self, courriel: str) -> None:
+        """COUTURE RESEAU : `resend` du courriel d'inscription."""
+        client = base.anonyme(self.config)
+        try:
+            client.auth.resend({"type": "signup", "email": courriel,
+                                "options": {"email_redirect_to": self._lien("/confirme")}})
+        finally:
+            base.fermer(client)
+
+    def renvoyer_confirmation(self, courriel: str) -> None:
+        """Renvoie le courriel d'inscription. LA MEME REPONSE QUOI QU'IL
+        ARRIVE : une adresse deja confirmee, inconnue, ou une limite de debit
+        font une erreur chez Supabase, et la dire dirait si l'adresse attend
+        une confirmation — c'est-a-dire si elle a un compte."""
+        courriel = (courriel or "").strip().lower()
+        if not courriel or "@" not in courriel:
+            return
+        try:
+            self._renvoyer_confirmation(courriel)
+        except (AuthApiError, AuthError):
+            return
+
     # -------------------------------------------------------------- entrer
+
+    def _entrer_gotrue(self, courriel: str, motdepasse: str):
+        """L'UNIQUE COUTURE RESEAU de l'entree : la reponse de
+        `sign_in_with_password`, ou l'erreur de Supabase telle quelle."""
+        client = base.anonyme(self.config)
+        try:
+            return client.auth.sign_in_with_password(
+                {"email": courriel, "password": motdepasse})
+        finally:
+            base.fermer(client)
 
     def entrer(self, courriel: str, motdepasse: str) -> Session:
         courriel = (courriel or "").strip().lower()
         if not courriel or not motdepasse:
-            raise CompteRefuse("adresse ou mot de passe incorrect")
+            raise CompteRefuse(REFUS_ENTREE)
 
+        try:
+            reponse = self._entrer_gotrue(courriel, motdepasse)
+        except (AuthApiError, AuthError) as exc:
+            raise CompteRefuse(_message(exc)) from exc
+
+        if reponse.session is None or reponse.user is None:
+            raise CompteRefuse(REFUS_ENTREE)
+        return self._ouvrir(reponse)
+
+    # ------------------------------------------------- les liens des courriels
+
+    def _verifier_jeton(self, token_hash: str, genre: str):
+        """L'UNIQUE COUTURE RESEAU des liens de courriel : `verify_otp` avec
+        le `token_hash` du lien. Rend `(client, reponse)` — le client porte
+        alors la session GoTrue que le jeton a ouverte, et c'est sur CE client
+        que `update_user` peut agir. L'appelant le ferme. L'erreur de Supabase
+        remonte telle quelle : un jeton consomme, perime ou inconnu."""
+        client = base.anonyme(self.config)
+        try:
+            reponse = client.auth.verify_otp({"token_hash": token_hash, "type": genre})
+        except Exception:  # noqa: BLE001 — le client est rendu, l'erreur remonte telle quelle
+            base.fermer(client)
+            raise
+        return client, reponse
+
+    def _poser_mot_de_passe(self, client, nouveau: str) -> None:
+        """COUTURE RESEAU : `update_user` sur un client qui porte une session
+        GoTrue (verify_otp ou sign_in_with_password l'y a mise)."""
+        client.auth.update_user({"password": nouveau})
+
+    def _poser_courriel(self, client, nouveau: str) -> None:
+        """COUTURE RESEAU : `update_user` avec la nouvelle adresse. Supabase
+        envoie un courriel de confirmation (deux, avec « secure email change »),
+        dont le lien revient sur /confirme avec `type=email_change`."""
+        client.auth.update_user({"email": nouveau},
+                                {"email_redirect_to": self._lien("/confirme")})
+
+    def confirmer(self, token_hash: str, genre: str) -> Session:
+        """Le lien d'un courriel : inscription, changement d'adresse — ou, par
+        egard pour un gabarit Supabase qui enverrait aussi la recuperation ici,
+        un lien de mot de passe oublie, qui ouvre alors la session sans
+        changer le mot de passe (la personne le change depuis Reglages).
+
+        LE JETON NE VA NULLE PART. Il est consomme aupres de Supabase, et ce
+        qui en sort est une session comme apres une entree ordinaire : le
+        cookie ne porte que l'identifiant opaque, jamais le jeton du lien ni
+        le JWT.
+        """
+        if genre not in GENRES_DE_LIEN or not token_hash:
+            raise CompteRefuse(LIEN_PERIME)
+        try:
+            client, reponse = self._verifier_jeton(token_hash, genre)
+        except (AuthApiError, AuthError) as exc:
+            raise CompteRefuse(LIEN_PERIME) from exc
+        try:
+            if reponse.session is None or reponse.user is None:
+                # Avec « secure email change », le premier des deux liens
+                # accepte sans ouvrir de session : il faut aussi l'autre.
+                raise CompteRefuse(LIEN_SANS_SESSION)
+            session = self._ouvrir(reponse)
+        finally:
+            base.fermer(client)
+        if genre == "email_change":
+            # Les autres sessions de la personne portent encore l'ancienne
+            # adresse, et `mot_de_passe_ok` s'en sert : elles sont reecrites.
+            self._renommer(session.utilisateur, session.courriel)
+        return session
+
+    def _envoyer_reinitialisation(self, courriel: str) -> None:
+        """COUTURE RESEAU : `reset_password_for_email`. Le lien du courriel
+        revient sur /reinitialiser."""
+        client = base.anonyme(self.config)
+        try:
+            client.auth.reset_password_for_email(
+                courriel, {"redirect_to": self._lien("/reinitialiser")})
+        finally:
+            base.fermer(client)
+
+    def oublier(self, courriel: str) -> None:
+        """Demande le courriel de reinitialisation. NE REND RIEN, ET C'EST LE
+        POINT : que l'adresse existe ou non, qu'un courriel parte ou non, la
+        personne lit la meme phrase. Une erreur de Supabase (adresse inconnue,
+        limite de debit) est avalee ici pour cette raison ; une base muette
+        (reseau) remonte, parce qu'elle est la meme pour tout le monde."""
+        courriel = (courriel or "").strip().lower()
+        if not courriel or "@" not in courriel:
+            return
+        try:
+            self._envoyer_reinitialisation(courriel)
+        except (AuthApiError, AuthError):
+            return
+
+    def reinitialiser(self, token_hash: str, nouveau: str) -> Session:
+        """Le lien de mot de passe oublie, plus le nouveau mot de passe.
+
+        `verify_otp` ouvre une session GoTrue sur le client anonyme ; c'est
+        cette session qui autorise `update_user`, puis qui devient la session
+        Qandi. TOUTES LES AUTRES TOMBENT AVANT : un mot de passe qu'on
+        reinitialise est un mot de passe qu'on croit compromis, et une session
+        ouverte ailleurs par quelqu'un d'autre ne doit pas survivre au
+        changement. La verification de longueur passe AVANT de consommer le
+        jeton : un jeton consomme par un mot de passe trop court laisserait la
+        personne avec un lien mort et rien de change.
+        """
+        if len(nouveau or "") < MOT_DE_PASSE_MINIMUM:
+            raise CompteRefuse(MOT_DE_PASSE_COURT)
+        if not token_hash:
+            raise CompteRefuse(LIEN_PERIME)
+        try:
+            client, reponse = self._verifier_jeton(token_hash, "recovery")
+        except (AuthApiError, AuthError) as exc:
+            raise CompteRefuse(LIEN_PERIME) from exc
+        try:
+            if reponse.session is None or reponse.user is None:
+                raise CompteRefuse(LIEN_PERIME)
+            try:
+                self._poser_mot_de_passe(client, nouveau)
+            except (AuthApiError, AuthError) as exc:
+                raise CompteRefuse(_message(exc)) from exc
+        except CompteRefuse:
+            self._refermer_gotrue(client)
+            raise
+        else:
+            base.fermer(client)
+        self.fermer_tout(str(reponse.user.id))
+        return self._ouvrir(reponse)
+
+    # ------------------------------------------------------------ mon compte
+
+    def _ouvrir_gotrue(self, courriel: str, motdepasse: str):
+        """COUTURE RESEAU : un client anonyme qui porte la session GoTrue de
+        cette personne — ou None si Supabase refuse le mot de passe. C'est la
+        verification du mot de passe ET le seul moyen d'agir sur le compte
+        (`update_user` exige une session sur le client qui l'appelle).
+        L'appelant referme par `_refermer_gotrue` — sauf apres un changement
+        de mot de passe, ou cette session est la seule qui reste et devient
+        celle de la personne (`changer_mot_de_passe`)."""
         client = base.anonyme(self.config)
         try:
             reponse = client.auth.sign_in_with_password(
                 {"email": courriel, "password": motdepasse})
+        except (AuthApiError, AuthError):
+            base.fermer(client)
+            return None
+        if reponse.session is None:
+            base.fermer(client)
+            return None
+        return client
+
+    @staticmethod
+    def _refermer_gotrue(client) -> None:
+        """LA SESSION GOTRUE OUVERTE POUR VERIFIER EST FERMEE. Une connexion
+        reussie fabrique une famille de jetons cote Supabase ; jetee sans
+        `sign_out`, elle resterait vivante dans `auth.sessions` sans que
+        personne ne la tienne — une par verification. `scope: local` ne touche
+        que celle-la : les sessions de la personne dans ses navigateurs
+        continuent."""
+        try:
+            client.auth.sign_out({"scope": "local"})
+        except Exception:  # noqa: BLE001 — verifie ; une revocation ratee ne le defait pas
+            pass
+        base.fermer(client)
+
+    def _verifie(self, session: Session, motdepasse: str):
+        """Le client GoTrue de CETTE session, ou `MotDePasseFaux`.
+
+        LE COURRIEL VIENT DE LA SESSION, JAMAIS DU CORPS. Un corps qui
+        porterait l'adresse permettrait de verifier le mot de passe de
+        quelqu'un d'autre depuis sa propre session.
+        """
+        client = self._ouvrir_gotrue(session.courriel, motdepasse) if motdepasse else None
+        if client is None:
+            raise MotDePasseFaux()
+        return client
+
+    def changer_mot_de_passe(self, session: Session, actuel: str, nouveau: str) -> None:
+        """L'ancien mot de passe, retape, puis le nouveau. Les autres sessions
+        de la personne tombent — celle qui fait le geste reste : c'est elle
+        qui vient de prouver le mot de passe.
+
+        LA SESSION GOTRUE QUI A FAIT LE CHANGEMENT DEVIENT CELLE DE LA
+        PERSONNE. Sur `update_user({"password"})`, GoTrue revoque toutes les
+        sessions du compte SAUF celle qui fait l'appel — y compris celle dont
+        le jeton de rafraichissement est dans notre ligne `session`, ouverte a
+        l'entree. La version d'avant refermait le client de verification
+        (`sign_out local`) et gardait la ligne telle quelle : elle repondait
+        encore une heure sur son JWT, puis le renouvellement recevait « Refresh
+        Token Not Found » et la personne lisait « ta session a expire » juste
+        apres « celle-ci continue ». Le client de verification est le seul
+        survivant : ses jetons sont adoptes dans la session courante, l'objet
+        d'abord, la ligne ensuite, comme `_renouveler`. Il est rendu SANS
+        `sign_out` : ce serait fermer la seule session qui reste.
+        """
+        if len(nouveau or "") < MOT_DE_PASSE_MINIMUM:
+            raise CompteRefuse(MOT_DE_PASSE_COURT)
+        if nouveau == actuel:
+            raise CompteRefuse(MEME_MOT_DE_PASSE)
+        client = self._verifie(session, actuel)
+        try:
+            self._poser_mot_de_passe(client, nouveau)
         except (AuthApiError, AuthError) as exc:
+            # Rien n'a change : la session de verification, elle, se referme.
+            self._refermer_gotrue(client)
+            raise CompteRefuse(_message(exc)) from exc
+        survivante = client.auth.get_session()
+        base.fermer(client)
+        if survivante is not None:
+            self._adopter_les_jetons(session, survivante)
+        self.fermer_autres(session)
+
+    def _adopter_les_jetons(self, session: Session, neuve) -> None:
+        """Les jetons d'une session GoTrue neuve deviennent ceux de la session
+        Qandi, objet d'abord, ligne ensuite — sous le verrou de renouvellement
+        de la session, pour ne pas croiser un `_renouveler` du meme processus.
+
+        L'ecriture est le compare-and-set de `_renouveler`. S'il refuse, une
+        autre instance a renouvele entre la verification et l'ecriture : son
+        jeton est revoque lui aussi (GoTrue n'a garde que le notre), donc la
+        ligne est reecrite contre ce qu'elle porte maintenant — et recreee si
+        ce renouvellement a echoue et l'a supprimee.
+        """
+        jeton, rafraichir = neuve.access_token, neuve.refresh_token
+        expire_a = time.time() + int(neuve.expires_in or 3600)
+        with self._verrou_de(session.empreinte):
+            ancien = session.rafraichir
+            with self._verrou:
+                session.jeton = jeton
+                session.rafraichir = rafraichir
+                session.expire_a = expire_a
+                session._client = None      # il porte l'ancien jeton dans son en-tete
+            if self._ecrire_le_renouvellement(session.empreinte, ancien, jeton, rafraichir, expire_a):
+                return
+            ligne = self._ope("lire", session.empreinte)
+            if ligne is None:
+                self._ope("ecrire", self._ligne_de(session))
+            else:
+                self._ope("renouveler", session.empreinte, ligne["rafraichir"],
+                          jeton, rafraichir, expire_a)
+
+    def changer_courriel(self, session: Session, actuel: str, nouveau: str) -> None:
+        """Demande le changement d'adresse. Rien ne change ici : Supabase
+        envoie ses courriels, et l'adresse ne bouge qu'au retour du lien
+        (`confirmer`, type `email_change`). LA MEME REPONSE si la nouvelle
+        adresse a deja un compte : le dire, c'est dire qu'elle en a un."""
+        nouveau = (nouveau or "").strip().lower()
+        if not nouveau or "@" not in nouveau:
+            raise CompteRefuse(ADRESSE_INVALIDE)
+        if nouveau == session.courriel:
+            raise CompteRefuse(MEME_ADRESSE)
+        client = self._verifie(session, actuel)
+        try:
+            self._poser_courriel(client, nouveau)
+        except (AuthApiError, AuthError) as exc:
+            if _deja_inscrit(exc):
+                return
             raise CompteRefuse(_message(exc)) from exc
         finally:
-            base.fermer(client)
+            self._refermer_gotrue(client)
 
-        if reponse.session is None or reponse.user is None:
-            raise CompteRefuse("adresse ou mot de passe incorrect")
-        return self._ouvrir(reponse)
+    def _renommer(self, utilisateur: str, courriel: str) -> None:
+        """La nouvelle adresse, sur toutes les lignes de la personne et dans le
+        cache de cette instance."""
+        self._ope("changer_courriel", utilisateur, courriel)
+        with self._verrou:
+            for s in self._sessions.values():
+                if s.utilisateur == utilisateur:
+                    s.courriel = courriel
 
     def _ouvrir(self, reponse) -> Session:
         """Fabrique la session a partir de la reponse d'authentification.
@@ -598,7 +1011,13 @@ class Comptes:
         """Ecrit la ligne, puis met l'objet en cache. Dans cet ordre : une
         session qui n'est pas en base n'existe pas pour l'autre instance."""
         self._purger_si_besoin()
-        self._ope("ecrire", {
+        self._ope("ecrire", self._ligne_de(session))
+        with self._verrou:
+            self._sessions[session.empreinte] = session
+
+    @staticmethod
+    def _ligne_de(session: Session) -> dict:
+        return {
             "empreinte": session.empreinte,
             "utilisateur": session.utilisateur,
             "courriel": session.courriel,
@@ -606,9 +1025,7 @@ class Comptes:
             "rafraichir": session.rafraichir,
             "expire_a": session.expire_a,
             "vue_le": session.vue_le,
-        })
-        with self._verrou:
-            self._sessions[session.empreinte] = session
+        }
 
     # ------------------------------------------------------------- reprendre
 
@@ -657,6 +1074,8 @@ class Comptes:
         if maintenant - ligne["vue_le"] > INTERVALLE_VUE:
             self._ope("toucher", empreinte, maintenant)
             session.vue_le = maintenant
+            # La ligne vient de gagner trente jours ; le cookie doit suivre.
+            session.repose = True
 
         if session.expire_a - maintenant < MARGE_AVANT_EXPIRATION:
             if not self._renouveler(session):
@@ -872,42 +1291,38 @@ class Comptes:
             base.fermer(session._client)
             session._client = None
 
+    def fermer_autres(self, session: Session) -> None:
+        """Toutes les sessions de la personne SAUF celle-ci, sur toutes les
+        instances : ce qui suit un changement de mot de passe."""
+        utilisateur = espace.valide(session.utilisateur)
+        self._ope("fermer_autres", utilisateur, session.empreinte)
+        with self._verrou:
+            autres = [s for s in self._sessions.values()
+                      if s.utilisateur == utilisateur and s.empreinte != session.empreinte]
+            for autre in autres:
+                self._sessions.pop(autre.empreinte, None)
+                self._renouvellements.pop(autre.empreinte, None)
+        for autre in autres:
+            base.fermer(autre._client)
+            autre._client = None
+
     # ------------------------------------------------------------ supprimer
 
     def mot_de_passe_ok(self, session: Session, motdepasse: str) -> bool:
         """Le mot de passe est-il celui de CETTE session ?
 
-        LE COURRIEL VIENT DE LA SESSION, JAMAIS DU CORPS. Un corps qui
-        porterait l'adresse permettrait de verifier le mot de passe de
-        quelqu'un d'autre depuis sa propre session. La verification est un
-        `sign_in_with_password` aupres de Supabase : on ne compare rien ici,
-        on ne stocke rien.
-
-        ET LA SESSION GOTRUE AINSI CREEE EST FERMEE. Une connexion reussie
-        fabrique une famille de jetons cote Supabase ; jetee sans `sign_out`,
-        elle resterait vivante dans `auth.sessions` sans que personne ne la
-        tienne — une par verification, y compris quand la suite echoue.
-        `scope: local` ne touche que celle-la : les sessions de la personne
-        dans ses navigateurs continuent.
+        La verification est un `sign_in_with_password` aupres de Supabase
+        (`_ouvrir_gotrue`) : on ne compare rien ici, on ne stocke rien. Le
+        courriel vient de la session, jamais du corps. La session GoTrue
+        ouverte pour verifier est refermee aussitot, y compris quand la suite
+        echoue.
         """
-        if not motdepasse:
-            return False
-        client = base.anonyme(self.config)
         try:
-            try:
-                reponse = client.auth.sign_in_with_password(
-                    {"email": session.courriel, "password": motdepasse})
-            except (AuthApiError, AuthError):
-                return False
-            if reponse.session is None:
-                return False
-            try:
-                client.auth.sign_out({"scope": "local"})
-            except Exception:  # noqa: BLE001 — verifie ; une revocation ratee ne le defait pas
-                pass
-            return True
-        finally:
-            base.fermer(client)
+            client = self._verifie(session, motdepasse)
+        except MotDePasseFaux:
+            return False
+        self._refermer_gotrue(client)
+        return True
 
     def _service(self):
         """Le client de service. Une methode pour qu'un double puisse la

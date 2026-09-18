@@ -1,0 +1,33 @@
+{% extends "chantier.html" %}
+{% block titre %}Mentions — Qandi{% endblock %}
+
+{% block contenu %}
+{#
+  Les mentions legales. Tout ce qui est entre crochets est ce que seul
+  l'auteur peut ecrire ; le code ne le sait pas, et ne l'invente pas.
+#}
+{% set adresse = contact() %}
+<h1>Mentions légales</h1>
+
+<h2>Éditeur</h2>
+<p><span class="a-remplir">[Éditeur : nom, statut, adresse]</span></p>
+<p>{% if adresse %}Contact&nbsp;: <a href="mailto:{{ adresse }}">{{ adresse }}</a>{% else %}
+   <span class="a-remplir">[Contact]</span>{% endif %}</p>
+
+<h2>Hébergement</h2>
+<p>L’application&nbsp;: <span class="a-remplir">[Hébergeur : nom, adresse]</span></p>
+<p>La base de données, l’authentification et les documents&nbsp;: Supabase,
+   <span class="a-remplir">[Région du projet Supabase]</span>.</p>
+
+<h2>Sous-traitants</h2>
+<ul>
+  <li>Anthropic — le modèle Claude, qui lit les CV et rédige.</li>
+  <li>France Travail — l’API des offres d’emploi, sous Licence Ouverte 2.0.</li>
+  <li>Supabase — base de données, authentification, stockage des documents.</li>
+</ul>
+
+<h2>Données personnelles</h2>
+<p>Ce qui est collecté, à qui c’est envoyé et comment tout s’efface est dans
+   <a href="/confidentialite">Confidentialité</a>. Les conditions d’utilisation sont
+   dans <a href="/conditions">Conditions</a>.</p>
+{% endblock %}

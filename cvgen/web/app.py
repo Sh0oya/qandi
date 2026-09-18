@@ -153,7 +153,11 @@ app = FastAPI(title="Qandi", docs_url=None, redoc_url=None, lifespan=cycle)
 app.mount("/static", StaticFiles(directory=ICI / "static"), name="static")
 
 gabarits = Jinja2Templates(directory=str(ICI / "templates"))
-gabarits.env.globals.update(libelle=LIBELLE, pastille=pastille, etapes=apps.BOARD_STAGES)
+gabarits.env.globals.update(libelle=LIBELLE, pastille=pastille, etapes=apps.BOARD_STAGES,
+                            # Le pied de page lit l'adresse de contact a chaque
+                            # rendu, par une fonction : `config` peut changer
+                            # sous les tests, un global fige ne le verrait pas.
+                            contact=lambda: config.contact)
 gabarits.env.filters["jour"] = jour
 
 
@@ -168,6 +172,7 @@ class Dehors(HTTPException):
 
 
 def locataire(
+    request: Request,
     biscuit: str | None = Cookie(default=None, alias=COOKIE),
 ) -> _comptes.Session:
     """Qui fait cette requete. Rien d'autre : le droit de faire quoi vit en base.
@@ -180,10 +185,12 @@ def locataire(
     session = comptes.reprendre(biscuit)
     if session is None:
         raise Dehors()
+    request.state.session = session      # lu par `reposer_le_cookie`, rien d'autre
     return session
 
 
 def locataire_ou_cle(
+    request: Request,
     biscuit: str | None = Cookie(default=None, alias=COOKIE),
     cle: str | None = Header(default=None, alias=ENTETE_CLE),
 ) -> _comptes.Session:
@@ -207,6 +214,7 @@ def locataire_ou_cle(
     """
     session = comptes.reprendre(biscuit)
     if session is not None:
+        request.state.session = session
         return session
     if cle:
         proprietaire = comptes.resoudre_cle(cle)
@@ -265,6 +273,10 @@ def vers_le_parcours(request: Request, exc: HTTPException):
     return RedirectResponse(url="/bienvenue", status_code=303)
 
 
+def _veut_une_page(request: Request) -> bool:
+    return "text/html" in (request.headers.get("accept") or "")
+
+
 @app.exception_handler(401)
 def refus_lisible(request: Request, exc: HTTPException):
     """Un navigateur qui arrive sans session va sur la page de connexion.
@@ -272,10 +284,78 @@ def refus_lisible(request: Request, exc: HTTPException):
     Elle ne dit pas si l'adresse essayee existe, et l'URL demandee n'est pas
     remise dans le lien : une redirection qui transporte le chemin d'origine est
     une redirection ouverte des qu'on oublie de la valider.
+
+    UN COOKIE PRESENT MAIS MORT DIT « EXPIREE ». Quelqu'un qui avait une
+    session et n'en a plus (trente jours sans venir, une sortie faite ailleurs,
+    un serveur redemarre sans la table des sessions) arrivait sur « Tes
+    candidatures t'attendent » sans un mot sur ce qui venait de se passer. Le
+    mot ne transporte rien d'autre qu'une raison en clair, et un cookie mort
+    n'est pas une information : il ne dit pas a qui il appartenait.
+
+    ET LE COOKIE MORT EST EFFACE avec la redirection. Sinon la phrase se
+    relisait a CHAQUE page protegee jusqu'a la prochaine entree, et un passage
+    par la page publique n'y changeait rien : la personne repart propre, la
+    phrase se lit une fois.
     """
-    if "text/html" not in (request.headers.get("accept") or ""):
+    if not _veut_une_page(request):
         return JSONResponse({"detail": exc.detail}, status_code=401)
+    if request.cookies.get(COOKIE):
+        reponse = RedirectResponse(url="/entrer?raison=expiree", status_code=303)
+        _retirer_session(reponse)
+        return reponse
     return RedirectResponse(url="/entrer", status_code=303)
+
+
+@app.exception_handler(404)
+def introuvable(request: Request, exc: HTTPException):
+    """Un navigateur voit une page, une API garde son JSON. La page ne dit pas
+    plus que le JSON : « introuvable », que la chose n'existe pas ou qu'elle
+    soit a quelqu'un d'autre (voir `debrief`)."""
+    if not _veut_une_page(request):
+        return JSONResponse({"detail": exc.detail}, status_code=404)
+    return gabarits.TemplateResponse(request, "introuvable.html", {}, status_code=404)
+
+
+@app.exception_handler(500)
+def panne(request: Request, exc: Exception):
+    """Une erreur non prevue. Le JSON dit « Qandi n'a pas pu repondre » et
+    rien de la trace ; la page non plus. La trace va dans le journal du
+    serveur, ou elle sert a quelqu'un."""
+    if not _veut_une_page(request):
+        return JSONResponse({"detail": "Qandi n’a pas pu répondre"}, status_code=500)
+    return gabarits.TemplateResponse(request, "panne.html", {}, status_code=500)
+
+
+@app.middleware("http")
+async def reposer_le_cookie(request: Request, appeler):
+    """LE SEUL POINT OU LE COOKIE EST RE-POSE, pour les pages comme pour le
+    JSON.
+
+    La ligne de session gagne trente jours a chaque visite espacee de cinq
+    minutes (`Comptes.reprendre` reecrit `vue_le`), mais le cookie gardait le
+    `max_age` de sa pose : quelqu'un qui venait tous les jours etait
+    deconnecte au trente-et-unieme, par son navigateur, sans raison visible.
+    `reprendre` leve `session.repose` ; `locataire` note la session sur la
+    requete ; ici, une fois la reponse fabriquee, le cookie repart avec les
+    memes attributs — et le drapeau est baisse. Un middleware plutot que
+    `page()` ET chaque route JSON : c'est un endroit, pas trois.
+
+    JAMAIS PAR-DESSUS UN EFFACEMENT. La suppression de compte passe par
+    `locataire`, donc par `reprendre`, qui leve le drapeau des que `vue_le` a
+    plus de cinq minutes — le cas courant : on lit Reglages, on hesite, on
+    supprime. La route effacait le cookie, puis ce middleware en ajoutait un
+    second, vivant trente jours, avec l'identifiant de la session detruite ;
+    le navigateur garde le dernier, et la visite suivante disait « ta session
+    a expire » pour un compte qu'on venait de supprimer. Une reponse qui a
+    deja tranche pour ce cookie n'est pas retouchee.
+    """
+    reponse = await appeler(request)
+    session = getattr(request.state, "session", None)
+    if session is not None and session.repose and session.id:
+        if not any(v.startswith(COOKIE + "=") for v in reponse.headers.getlist("set-cookie")):
+            _poser_session(reponse, session)
+        session.repose = False
+    return reponse
 
 
 def page(request: Request, gabarit: str, session: _comptes.Session, **contexte):
@@ -306,8 +386,33 @@ def _poser_session(reponse: Response, session: _comptes.Session) -> None:
 # ------------------------------------------------------------------ entrer
 
 
+BASE_MUETTE = "Qandi n’arrive pas à joindre sa base."
+ATTENTE_OUBLI = "Si cette adresse a un compte, un courriel arrive. Regarde aussi les indésirables."
+ATTENTE_RENVOI = "Si cette adresse attend une confirmation, le courriel est reparti."
+SESSION_EXPIREE = ("Ta session a expiré : trente jours sans venir, ou une sortie faite "
+                   "ailleurs. Entre à nouveau, tout est là.")
+
+
+def _porte(request: Request, mode: str, statut: int = 200, **contexte):
+    """entrer.html dans l'un de ses cinq modes. `souci` est le refus (terre),
+    `attente` ce qui attend (moutarde), `mot` remplace le mot du bandeau."""
+    contexte.setdefault("souci", "")
+    contexte.setdefault("attente", "")
+    contexte.setdefault("mot", "")
+    return gabarits.TemplateResponse(request, "entrer.html", dict(contexte, mode=mode),
+                                     status_code=statut)
+
+
+def _entrer_avec(session: _comptes.Session):
+    """La reponse qui ouvre la session : 303 vers la bonne page, cookie pose."""
+    reponse = RedirectResponse(url=_ou_aller(session), status_code=303)
+    _poser_session(reponse, session)
+    return reponse
+
+
 @app.get("/entrer", response_class=HTMLResponse)
 def page_entrer(request: Request, parti: str = Query(default=""),
+                raison: str = Query(default=""),
                 biscuit: str | None = Cookie(default=None, alias=COOKIE)):
     if comptes.reprendre(biscuit) is not None:
         return RedirectResponse(url="/suivre", status_code=303)
@@ -316,9 +421,11 @@ def page_entrer(request: Request, parti: str = Query(default=""),
     # reste neutre : ce n'est pas un refus, c'est un au revoir. Lu en TEXTE,
     # pas en entier : c'est la porte d'entree, et un lien tronque ou retape
     # (`parti=x`) rendait un 422 JSON de validation a la place de la page.
+    # `raison=expiree` : le handler 401 y envoie un cookie mort ; le mot est
+    # en moutarde, ce qui attend, pas un refus.
     mot = "Ton compte est supprimé, et tout ce qu’il portait avec lui." if parti == "1" else ""
-    return gabarits.TemplateResponse(request, "entrer.html",
-                                     {"mode": "entrer", "souci": "", "mot": mot})
+    attente = SESSION_EXPIREE if raison == "expiree" else ""
+    return _porte(request, "entrer", mot=mot, attente=attente)
 
 
 @app.post("/entrer")
@@ -327,19 +434,85 @@ def faire_entrer(request: Request,
     try:
         session = comptes.entrer(courriel, motdepasse)
     except _comptes.CompteRefuse as exc:
-        return gabarits.TemplateResponse(
-            request, "entrer.html",
-            {"mode": "entrer", "souci": str(exc), "courriel": courriel},
-            status_code=401)
+        return _porte(request, "entrer", 401, souci=str(exc), courriel=courriel)
     except Exception:                                        # noqa: BLE001
-        return gabarits.TemplateResponse(
-            request, "entrer.html",
-            {"mode": "entrer", "souci": "Qandi n’arrive pas à joindre sa base.",
-             "courriel": courriel}, status_code=503)
+        return _porte(request, "entrer", 503, souci=BASE_MUETTE, courriel=courriel)
+    return _entrer_avec(session)
 
-    reponse = RedirectResponse(url=_ou_aller(session), status_code=303)
-    _poser_session(reponse, session)
-    return reponse
+
+# --------------------------------------------------- mot de passe oublie
+
+
+@app.get("/oublie", response_class=HTMLResponse)
+def page_oublie(request: Request):
+    return _porte(request, "oublie")
+
+
+@app.post("/oublie")
+def faire_oublie(request: Request, courriel: str = Form(default="")):
+    """LA MEME PAGE QUE L'ADRESSE EXISTE OU NON. `comptes.oublier` ne rend
+    rien et n'echoue que si la base est muette — ce qui est pareil pour tout
+    le monde. L'adresse n'est pas re-rendue : la reponse est identique a
+    l'octet pres pour une adresse connue et une inconnue."""
+    try:
+        comptes.oublier(courriel)
+    except Exception:                                        # noqa: BLE001
+        return _porte(request, "oublie", 503, souci=BASE_MUETTE)
+    return _porte(request, "oublie", attente=ATTENTE_OUBLI)
+
+
+@app.get("/reinitialiser", response_class=HTMLResponse)
+def page_reinitialiser(request: Request, token_hash: str = Query(default=""),
+                       type: str = Query(default="")):
+    """Le lien du courriel « mot de passe oublie ». Le jeton reste dans l'URL :
+    le formulaire poste sur cette meme URL (`action=""`), et le HTML rendu ne
+    le contient pas. Il n'est consomme qu'au POST, jamais a l'ouverture du
+    lien — un lecteur de courriel qui « visite » les liens ne le grille pas."""
+    if not token_hash or type != "recovery":
+        return _porte(request, "entrer", 400, souci=_comptes.LIEN_PERIME)
+    return _porte(request, "reinitialiser")
+
+
+@app.post("/reinitialiser")
+def faire_reinitialiser(request: Request, token_hash: str = Query(default=""),
+                        motdepasse: str = Form(default="")):
+    try:
+        session = comptes.reinitialiser(token_hash, motdepasse)
+    except _comptes.CompteRefuse as exc:
+        return _porte(request, "reinitialiser", 400, souci=str(exc))
+    except Exception:                                        # noqa: BLE001
+        return _porte(request, "reinitialiser", 503, souci=BASE_MUETTE)
+    return _entrer_avec(session)
+
+
+# ------------------------------------------------- confirmation par courriel
+
+
+@app.get("/confirme")
+def confirmer(request: Request, token_hash: str = Query(default=""),
+              type: str = Query(default="")):
+    """Le lien d'un courriel de Supabase : inscription (`signup`), changement
+    d'adresse (`email_change`), ou recuperation si le gabarit y envoie. Le
+    jeton est consomme, la session s'ouvre, la personne arrive ou elle en
+    etait. Un jeton deja servi rend la porte avec la phrase, sans cookie."""
+    try:
+        session = comptes.confirmer(token_hash, type)
+    except _comptes.CompteRefuse as exc:
+        return _porte(request, "entrer", 400, souci=str(exc))
+    except Exception:                                        # noqa: BLE001
+        return _porte(request, "entrer", 503, souci=BASE_MUETTE)
+    return _entrer_avec(session)
+
+
+@app.post("/confirmer/renvoyer")
+def renvoyer_confirmation(request: Request, courriel: str = Form(default="")):
+    """Renvoie le courriel d'inscription. Meme page, meme phrase, que
+    l'adresse attende une confirmation ou non."""
+    try:
+        comptes.renvoyer_confirmation(courriel)
+    except Exception:                                        # noqa: BLE001
+        return _porte(request, "confirme", 503, souci=BASE_MUETTE, courriel=courriel)
+    return _porte(request, "confirme", attente=ATTENTE_RENVOI, courriel=courriel)
 
 
 def _ou_aller(session: _comptes.Session) -> str:
@@ -360,31 +533,32 @@ def _ou_aller(session: _comptes.Session) -> str:
 
 
 @app.get("/creer", response_class=HTMLResponse)
-def page_creer(request: Request):
-    return gabarits.TemplateResponse(request, "entrer.html", {"mode": "creer", "souci": ""})
+def page_creer(request: Request, biscuit: str | None = Cookie(default=None, alias=COOKIE)):
+    # La meme garde que /entrer : quelqu'un d'entre n'a pas de compte a creer.
+    if comptes.reprendre(biscuit) is not None:
+        return RedirectResponse(url="/suivre", status_code=303)
+    return _porte(request, "creer")
 
 
 @app.post("/creer")
 def faire_creer(request: Request,
                 courriel: str = Form(default=""), motdepasse: str = Form(default="")):
+    """Deux issues, deux reponses : une session (303, cookie), ou l'attente
+    d'un courriel (200, page moutarde). L'attente est aussi ce que rend une
+    adresse deja inscrite — la page ne dit pas laquelle des deux."""
     try:
-        session = comptes.inscrire(courriel, motdepasse)
+        resultat = comptes.inscrire(courriel, motdepasse)
     except _comptes.CompteRefuse as exc:
-        return gabarits.TemplateResponse(
-            request, "entrer.html",
-            {"mode": "creer", "souci": str(exc), "courriel": courriel},
-            status_code=400)
+        return _porte(request, "creer", 400, souci=str(exc), courriel=courriel)
     except Exception:                                        # noqa: BLE001
-        return gabarits.TemplateResponse(
-            request, "entrer.html",
-            {"mode": "creer", "souci": "Qandi n’arrive pas à joindre sa base.",
-             "courriel": courriel}, status_code=503)
+        return _porte(request, "creer", 503, souci=BASE_MUETTE, courriel=courriel)
 
-    with dedans(session):
+    if isinstance(resultat, _comptes.EnAttenteDeConfirmation):
+        return _porte(request, "confirme", courriel=resultat.courriel)
+
+    with dedans(resultat):
         pass          # cree l'arborescence du nouveau locataire des l'inscription
-    reponse = RedirectResponse(url="/accueil", status_code=303)
-    _poser_session(reponse, session)
-    return reponse
+    return _entrer_avec(resultat)
 
 
 @app.post("/sortir")
@@ -446,12 +620,90 @@ def supprimer_compte(corps: MotDePasse, session: _comptes.Session = Depends(loca
     return reponse
 
 
+class NouveauMotDePasse(BaseModel):
+    actuel: str = ""
+    nouveau: str = ""
+
+
+class NouveauCourriel(BaseModel):
+    actuel: str = ""
+    nouveau: str = ""
+
+
+def _depuis_qandi(site: str | None, geste: str) -> None:
+    """La garde de la suppression et de la cle d'extension, pour les deux
+    gestes de « Mon compte » : un cookie ignore le port, Sec-Fetch-Site non."""
+    if site != "same-origin":
+        raise HTTPException(status_code=403, detail=f"{geste} ne se demande que depuis Qandi")
+
+
+@app.post("/api/compte/mot-de-passe")
+def changer_mot_de_passe(corps: NouveauMotDePasse,
+                         session: _comptes.Session = Depends(locataire),
+                         site: str | None = Header(default=None, alias="Sec-Fetch-Site")):
+    """L'ancien mot de passe retape, le nouveau, et les autres sessions
+    tombent. 403 sur l'ancien faux, 400 sur un nouveau trop court."""
+    _depuis_qandi(site, "le changement de mot de passe")
+    try:
+        comptes.changer_mot_de_passe(session, corps.actuel, corps.nouveau)
+    except _comptes.MotDePasseFaux as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except _comptes.CompteRefuse as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"change": True}
+
+
+@app.post("/api/compte/courriel")
+def changer_courriel(corps: NouveauCourriel,
+                     session: _comptes.Session = Depends(locataire),
+                     site: str | None = Header(default=None, alias="Sec-Fetch-Site")):
+    """Demande le changement d'adresse : rien ne change avant le lien du
+    courriel (/confirme, type email_change). La reponse ne dit pas si la
+    nouvelle adresse a deja un compte."""
+    _depuis_qandi(site, "le changement d’adresse")
+    try:
+        comptes.changer_courriel(session, corps.actuel, corps.nouveau)
+    except _comptes.MotDePasseFaux as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except _comptes.CompteRefuse as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"envoye": True}
+
+
 # --------------------------------------------------------------------- pages
 
 
 @app.get("/")
-def racine(session: _comptes.Session = Depends(locataire)):
-    return RedirectResponse(url="/suivre", status_code=307)
+def racine(request: Request, biscuit: str | None = Cookie(default=None, alias=COOKIE)):
+    """La page publique pour un inconnu ; pour quelqu'un d'entre, son tableau.
+
+    Avant, `/` exigeait une session : l'inconnu tombait sur « Entrer » sans
+    qu'une ligne lui dise ce que fait Qandi.
+    """
+    session = comptes.reprendre(biscuit)
+    if session is None:
+        return gabarits.TemplateResponse(request, "porte.html", {})
+    return RedirectResponse(url=_ou_aller(session), status_code=303)
+
+
+@app.get("/aide", response_class=HTMLResponse)
+def aide(request: Request):
+    return gabarits.TemplateResponse(request, "aide.html", {})
+
+
+@app.get("/confidentialite", response_class=HTMLResponse)
+def confidentialite(request: Request):
+    return gabarits.TemplateResponse(request, "confidentialite.html", {})
+
+
+@app.get("/conditions", response_class=HTMLResponse)
+def conditions(request: Request):
+    return gabarits.TemplateResponse(request, "conditions.html", {})
+
+
+@app.get("/mentions", response_class=HTMLResponse)
+def mentions(request: Request):
+    return gabarits.TemplateResponse(request, "mentions.html", {})
 
 
 @app.get("/accueil")
@@ -1204,7 +1456,7 @@ def run(port: int | None = None) -> None:
     import uvicorn
 
     p = port or config.port
-    print(f"  Qandi  ->  http://127.0.0.1:{p}/entrer", flush=True)
+    print(f"  Qandi  ->  http://127.0.0.1:{p}/", flush=True)
     if not config.supabase_prete:
         print("  ATTENTION : SUPABASE_URL / SUPABASE_ANON_KEY manquent dans .env — "
               "personne ne pourra se connecter.", flush=True)

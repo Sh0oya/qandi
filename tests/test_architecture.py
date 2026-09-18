@@ -125,7 +125,11 @@ class ModeleDeConfiguration(unittest.TestCase):
     AUTORISEES = {"CVGEN_ENGINE", "CVGEN_MODEL", "CVGEN_PORT", "CVGEN_MAIL",
                   "SMTP_HOST", "SMTP_PORT",
                   # Le plafond mensuel : un reglage, pas un secret.
-                  "QANDI_GENERATIONS_PAR_MOIS"}
+                  "QANDI_GENERATIONS_PAR_MOIS",
+                  # L'adresse publique du site : un reglage aussi, et elle est
+                  # publique par definition. Le contact, lui, n'y est pas : une
+                  # adresse courriel est une donnee personnelle.
+                  "QANDI_URL"}
 
     def test_aucune_valeur_non_autorisee(self):
         if not self.MODELE.exists():

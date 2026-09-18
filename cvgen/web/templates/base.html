@@ -30,7 +30,9 @@
 
 <header class="entete">
   <div class="entete__gauche">
-    <div class="marque">Qand<span>i</span></div>
+    {# Un lien vers l'accueil : le logotype n'etait qu'un mot, et un inconnu
+       bloque n'avait rien a cliquer pour revenir au tableau. #}
+    <a class="marque" href="/accueil">Qand<span>i</span></a>
 
     <nav class="onglets" role="tablist" aria-label="Sections">
       <a role="tab" href="/accueil"  {% if onglet == 'accueil' %}aria-selected="true"{% endif %}>Accueil</a>
@@ -93,6 +95,9 @@
 <main id="principal">
   {% block contenu %}{% endblock %}
 </main>
+
+{# Le pied commun : aide, confidentialite, conditions, mentions, contact. #}
+{% include "_pied.html" %}
 
 <!-- Un seul canal de retour, annonce a la synthese vocale. Un succes s'efface
      apres quatre secondes ; un echec reste jusqu'a ce qu'on le ferme, parce

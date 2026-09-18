@@ -22,7 +22,13 @@
 /* Le logotype est provisoire et typographique. Le i est en avocat parce que
    c'est le bol : un seul accent dans le mot, au meme endroit que celui de
    l'interface. */
-.marque { font-family: var(--serif); font-size: 24px; letter-spacing: -.005em; white-space: nowrap; }
+/* Un lien, depuis qu'il y a un endroit ou revenir : l'accueil. En encre, pas
+   en avocat — le logotype n'est pas une action, et seul le i porte l'accent.
+   40 px comme le bouton de theme a cote, pour la meme raison de barre a 70. */
+.marque { display: inline-flex; align-items: center; min-height: 40px;
+          font-family: var(--serif); font-size: 24px; letter-spacing: -.005em;
+          white-space: nowrap; color: var(--encre); }
+.marque:hover { color: var(--encre); }
 .marque span { color: var(--avocat-fonce); }
 
 .onglets { display: flex; align-items: center; gap: 4px; }
@@ -436,11 +442,63 @@
 .visite__cible { position: relative; z-index: 202;
                  box-shadow: 0 0 0 3px var(--avocat-mi); border-radius: 999px; }
 
+/* ================================ la porte =============================== */
+
+/* La coquille des pages sans session : l'entree, la page publique, l'aide et
+   les mentions, la page introuvable. Meme logotype, meme bouton de theme, meme
+   pied — c'est la coquille applicative (onglets, compteur, adresse) qui n'a
+   pas lieu d'etre quand il n'y a encore personne. Elle vivait dans le <style>
+   de entrer.html ; des qu'une seconde page l'a voulue, elle est ici. */
+.porte { min-height: 100vh; display: grid; grid-template-rows: auto 1fr auto;
+         background: var(--papier); }
+.porte__entete { height: 70px; display: flex; align-items: center;
+                 justify-content: space-between; padding: 0 36px; }
+/* 40 px en bas et non 80 : la carte de connexion plus sa note font 712 px de
+   haut, ce qui tient dans une fenetre de 720 sans faire defiler. Un ecran de
+   connexion qui defile fait chercher un bouton qui est deja la. */
+.porte__corps { display: grid; place-items: center; padding: 8px 24px 40px; }
+@media (max-width: 560px) {
+  .porte__entete { padding: 0 20px; }
+  .porte__corps { padding: 4px 20px 40px; }
+}
+
+/* ================================= le pied =============================== */
+
+/* Discret, en encre-2, 13 px : il informe, il ne navigue pas. Mais chaque
+   lien fait 44 px de haut — c'est au doigt, en bas de page, qu'on rate
+   « Aide ». Les points mediants sont dans le HTML, pas en pseudo-element :
+   un lecteur d'ecran doit les entendre comme des separateurs, pas comme du
+   decor qu'on cache et qui laisse les mots colles. */
+.pied { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px;
+        padding: 16px 36px 20px; font-size: 13px; color: var(--encre-2); }
+.pied a { display: inline-flex; align-items: center; min-height: 44px; color: inherit; }
+.pied a:hover { color: var(--encre); }
+.pied__sep { user-select: none; }
+@media (max-width: 720px) {
+  .pied { padding-left: 18px; padding-right: 18px; }
+}
+
 /* =============================== le chantier ============================= */
 
-.chantier { max-width: 720px; margin: 64px auto; padding: 0 36px; }
+/* Une page de texte : l'aide, la confidentialite, les conditions, les
+   mentions, la page introuvable. 720 px de mesure, une seule colonne. */
+.chantier { max-width: 720px; margin: 64px auto; padding: 0 36px; width: 100%; }
 .chantier h1 { font-size: var(--t-3xl); line-height: 1.18; }
+.chantier h2 { font-size: var(--t-xl); line-height: 1.25; margin-top: 40px; }
 .chantier p { font-size: 16px; line-height: 1.72; color: var(--encre-2); }
+.chantier ul { margin: 0; padding-left: 22px; font-size: 16px; line-height: 1.72;
+               color: var(--encre-2); }
+.chantier li + li { margin-top: 6px; }
+.chantier strong { color: var(--encre); font-weight: 500; }
+.chantier .btn { margin-top: 8px; }
+/* Ce que seul l'auteur peut remplir, en terre : c'est une limite de la page,
+   pas une decoration. Tant qu'un crochet reste, la page n'est pas finie. */
+.a-remplir { color: var(--terre-fonce); background: var(--terre-pale);
+             padding: 1px 6px; border-radius: var(--r-controle); }
+@media (max-width: 720px) {
+  .chantier { margin-top: 30px; padding: 0 18px; }
+  .chantier h1 { font-size: var(--t-2xl); }
+}
 
 /* ============================== plus etroit ============================== */
 

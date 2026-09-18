@@ -1,0 +1,22 @@
+{#
+  LE PIED, UN SEUL POUR TOUTES LES PAGES : la coquille applicative (base.html),
+  la porte (entrer.html, porte.html), le parcours (bienvenue.html) et les
+  pages de texte (chantier.html). Il dit ou trouver de l'aide et ce que Qandi
+  fait des donnees ; l'adresse de contact n'apparait que si l'exploitant l'a
+  donnee (`QANDI_CONTACT`) — un lien « nous ecrire » vers rien serait pire
+  qu'aucun lien. `contact()` lit la configuration a chaque rendu.
+#}
+{% set adresse = contact() %}
+<footer class="pied" aria-label="Aide et mentions">
+  <a href="/aide">Aide</a>
+  <span class="pied__sep" aria-hidden="true">·</span>
+  <a href="/confidentialite">Confidentialité</a>
+  <span class="pied__sep" aria-hidden="true">·</span>
+  <a href="/conditions">Conditions</a>
+  <span class="pied__sep" aria-hidden="true">·</span>
+  <a href="/mentions">Mentions</a>
+  {% if adresse %}
+    <span class="pied__sep" aria-hidden="true">·</span>
+    <a href="mailto:{{ adresse }}">Nous écrire</a>
+  {% endif %}
+</footer>

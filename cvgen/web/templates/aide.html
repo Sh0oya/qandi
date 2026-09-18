@@ -1,0 +1,59 @@
+{% extends "chantier.html" %}
+{% block titre %}Aide — Qandi{% endblock %}
+
+{% block contenu %}
+{#
+  Les cinq textes de la visite guidee (visite.js), et les deux gestes qu'elle
+  ne montre pas : le mot de passe oublie, la suppression du compte. Rien ici
+  que l'outil ne fasse.
+#}
+<h1>Aide</h1>
+<p>Qandi tient en quatre onglets et un profil. Voici ce que chacun fait, et les
+   deux gestes qu’on cherche quand quelque chose ne va pas.</p>
+
+<h2>Accueil</h2>
+<p>Ce qui attend une décision, et rien d’autre. Pas de compteur à zéro, pas de
+   graphique décoratif&nbsp;: si cet écran est vide, tu n’as rien à faire.</p>
+
+<h2>Trouver</h2>
+<p>Trois portes vers la même chose&nbsp;: lancer une veille, coller une offre, ou
+   envoyer un lien. Chaque offre est pré-évaluée avant que tu ne dépenses une
+   rédaction dessus. Une offre LinkedIn se colle à la main&nbsp;: Qandi ne lit rien
+   chez eux automatiquement, leurs conditions l’interdisent.</p>
+
+<h2>Suivre</h2>
+<p>Le tableau, de «&nbsp;repérée&nbsp;» à «&nbsp;offre&nbsp;». Une offre repérée n’est pas
+   encore une candidature — c’est pour ça qu’elle peut vivre ici sans CV. Écarter
+   une offre n’est pas se faire refuser&nbsp;: les deux sortent du tableau, pas au
+   même titre.</p>
+
+<h2>Réglages</h2>
+<p>Tes anciens CV, l’extension Chrome, le seuil de relance, ton mot de passe et ton
+   adresse. Ce qui règle l’outil, pas ce qui te décrit.</p>
+
+<h2>Profil</h2>
+<p>Derrière ton adresse, en haut à droite&nbsp;: qui tu es, où tu veux aller, ce que
+   ton CV dit. C’est ici que reviennent les questions après chaque CV — ce que ton
+   CV ne dit pas et qui manquait à la rédaction. Répondre «&nbsp;je ne sais pas&nbsp;»
+   est une réponse&nbsp;: la question se ferme sans rien inventer.</p>
+
+<h2>Mot de passe oublié</h2>
+<p>Depuis la page d’entrée, «&nbsp;Mot de passe oublié&nbsp;?&nbsp;» envoie un lien à
+   l’adresse de ton compte. Le lien ouvre une page où tu choisis un nouveau mot de
+   passe&nbsp;; les autres sessions ouvertes sur ton compte sont fermées. La réponse
+   est la même que l’adresse ait un compte ou non&nbsp;: Qandi ne dit à personne si
+   une adresse est inscrite chez lui.</p>
+
+<h2>Supprimer mon compte</h2>
+<p>En bas de Réglages, mot de passe retapé. Tout part tout de suite&nbsp;: ton profil
+   et ton corpus, les CV déposés, tes candidatures, les PDF générés, les questions
+   et leurs réponses, la clé d’extension, tes sessions sur tous tes navigateurs.
+   Ce qui reste hors de portée&nbsp;: les CV déjà envoyés à ton courriel, et la clé
+   copiée dans les options de l’extension Chrome, à retirer toi-même.</p>
+
+{% set adresse = contact() %}
+{% if adresse %}
+<h2>Quelque chose d’autre</h2>
+<p>Écris à <a href="mailto:{{ adresse }}">{{ adresse }}</a>.</p>
+{% endif %}
+{% endblock %}

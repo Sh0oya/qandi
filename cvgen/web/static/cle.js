@@ -21,7 +21,10 @@
     note.style.color = echec ? "var(--terre-fonce)" : "";
   }
 
+  // Un 401 est traite en UN endroit, atelier.js : la session est morte,
+  // on retourne a l'entree avec la raison. Rien a lire ici.
   function repondre(r) {
+    window.Atelier.sur401(r);
     return r.json().catch(function () { return {}; }).then(function (d) {
       if (!r.ok) throw new Error(d.detail || ("le serveur a répondu " + r.status));
       return d;

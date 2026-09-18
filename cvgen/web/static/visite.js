@@ -73,7 +73,9 @@
   function marquerVue() {
     if (annonce) return;
     annonce = true;
-    fetch("/api/bienvenue/visite", { method: "POST" }).catch(function () { /* sans effet */ });
+    fetch("/api/bienvenue/visite", { method: "POST" })
+      .then(window.Atelier.sur401)
+      .catch(function () { /* sans effet */ });
   }
 
   function fermer() {

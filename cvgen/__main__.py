@@ -358,6 +358,26 @@ def cmd_doctor(args) -> int:
         # refuserait tout le monde des la premiere generation.
         check("plafond mensuel", config.generations_par_mois > 0,
               f"{config.generations_par_mois} CV par mois")
+        # Les liens des courriels (confirmation, mot de passe oublie) pointent
+        # sur cette adresse : en local le defaut suffit, en ligne il faut
+        # QANDI_URL — et la meme valeur dans les « Redirect URLs » Supabase.
+        check("adresse publique", True,
+              config.url_publique + ("" if os.getenv("QANDI_URL") else
+                                     " (defaut local, pose QANDI_URL en ligne)"))
+        # Sans contact, le pied de page et les mentions n'offrent personne a
+        # qui ecrire : c'est un KO avant d'ouvrir a un inconnu, pas avant.
+        check("contact", bool(config.contact),
+              config.contact or "QANDI_CONTACT vide : aucun lien de contact sur le site")
+        # La page Confidentialite dit que le CV ne va qu'au modele et a la
+        # boite de la personne. Avec OBSIDIAN_VAULT, une note avec le CV en
+        # clair part AUSSI dans le vault de l'exploitant : vrai en local pour
+        # soi, faux des que l'adresse est publique — donc KO en ligne.
+        en_ligne = bool(os.getenv("QANDI_URL"))
+        check("vault Obsidian", not (en_ligne and config.vault),
+              "absent" if not config.vault
+              else "en local, pour soi" if not en_ligne
+              else "OBSIDIAN_VAULT renseigne avec QANDI_URL : le CV de chaque "
+                   "compte irait dans le vault de l'exploitant, vide-le")
         check("plan de travail", True, str(espace.sortie()))
 
         print("\n".join(lines))

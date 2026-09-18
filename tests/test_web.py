@@ -196,8 +196,11 @@ class Acces(Socle):
         inconnu = nu.post("/entrer", data={"courriel": "personne@exemple.test",
                                            "motdepasse": "faux"})
         self.assertEqual(connu.status_code, inconnu.status_code)
-        self.assertIn("adresse ou mot de passe incorrect", connu.text)
-        self.assertIn("adresse ou mot de passe incorrect", inconnu.text)
+        # La phrase du vrai code (accentuee, majuscule, point), pas une copie.
+        from cvgen.app.comptes import REFUS_ENTREE
+
+        self.assertIn(REFUS_ENTREE, connu.text)
+        self.assertIn(REFUS_ENTREE, inconnu.text)
 
     def test_une_session_sortie_ne_se_reprend_pas(self):
         """L'interet de l'identifiant opaque : il meurt quand on le retire du

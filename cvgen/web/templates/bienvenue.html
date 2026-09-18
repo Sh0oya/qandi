@@ -29,7 +29,7 @@
   logotype — c'est la navigation qui n'a pas lieu d'etre.
 #}
 <style>
-  .parcours { min-height: 100vh; display: grid; grid-template-rows: auto 1fr;
+  .parcours { min-height: 100vh; display: grid; grid-template-rows: auto 1fr auto;
               background: var(--papier); }
   .parcours__entete { height: 70px; display: flex; align-items: center;
                       justify-content: space-between; padding: 0 36px; }
@@ -135,7 +135,7 @@
 
 <div class="parcours">
   <header class="parcours__entete">
-    <div class="marque">Qand<span>i</span></div>
+    <a class="marque" href="/">Qand<span>i</span></a>
     <div class="parcours__qui">
       <button class="theme" id="theme" aria-label="Basculer le thème" title="Basculer clair / sombre">
         <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor"
@@ -574,6 +574,8 @@
     </section>
 
   </main>
+
+  {% include "_pied.html" %}
 </div>
 
 <div class="retours" id="retours" role="status" aria-live="polite"></div>

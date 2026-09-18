@@ -1,0 +1,13 @@
+{% extends "chantier.html" %}
+{% block titre %}Page introuvable — Qandi{% endblock %}
+
+{% block contenu %}
+{#
+  Le 404 d'un navigateur. Il ne dit ni ce qui existe ni ce qui n'existe pas
+  chez quelqu'un d'autre : une candidature d'un autre compte et un lien perime
+  arrivent tous deux ici, avec la meme phrase.
+#}
+<h1>Cette page n’existe pas</h1>
+<p>Le lien est peut-être périmé, ou l’adresse a été retapée. Rien n’a bougé de ton côté.</p>
+<p><a class="btn btn--plein" href="/accueil">Le tableau</a></p>
+{% endblock %}

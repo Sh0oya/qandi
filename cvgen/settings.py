@@ -66,6 +66,17 @@ class Config:
     # a l'administration, jamais a servir une requete d'utilisateur.
     supabase_cle_service: str
 
+    # L'ADRESSE PUBLIQUE DE QANDI, celle que portent les liens des courriels
+    # (confirmation d'inscription, mot de passe oublie, changement d'adresse).
+    # Supabase renvoie la personne vers cette adresse : sans elle, aucun lien
+    # de courriel ne peut aboutir sur une page de Qandi. En local, le serveur
+    # lui-meme ; en ligne, `QANDI_URL=https://…` — la meme valeur que « Site
+    # URL » dans le tableau de bord Supabase, et dans ses « Redirect URLs ».
+    url_publique: str
+    # L'adresse a laquelle ecrire quand on est bloque. Vide : le pied de page
+    # ne montre pas de lien de contact, et les mentions le disent en creux.
+    contact: str
+
     @property
     def supabase_prete(self) -> bool:
         return bool(self.supabase_url and self.supabase_cle)
@@ -86,10 +97,14 @@ class Config:
 
 
 def load_config() -> Config:
+    port = _int("CVGEN_PORT", 8765)
     return Config(
         engine=os.getenv("CVGEN_ENGINE", "cli").strip().lower(),
         model=os.getenv("CVGEN_MODEL", "sonnet").strip(),
-        port=_int("CVGEN_PORT", 8765),
+        port=port,
+        url_publique=(os.getenv("QANDI_URL", "").strip().rstrip("/")
+                      or f"http://127.0.0.1:{port}"),
+        contact=os.getenv("QANDI_CONTACT", "").strip(),
         https=os.getenv("QANDI_HTTPS", "0").strip() in ("1", "true", "yes", "oui"),
         smtp_host=os.getenv("SMTP_HOST", "smtp.gmail.com").strip(),
         smtp_port=_int("SMTP_PORT", 587),

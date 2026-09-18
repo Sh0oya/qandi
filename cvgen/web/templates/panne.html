@@ -1,0 +1,15 @@
+{% extends "chantier.html" %}
+{% block titre %}Qandi ne répond pas — Qandi{% endblock %}
+
+{% block contenu %}
+{#
+  Le 500 d'un navigateur. Aucun detail de l'erreur : une trace est pour le
+  journal du serveur, pas pour la page, et elle ne dit rien d'utile a la
+  personne — sinon que ses donnees sont intactes, ce qui est vrai : rien n'est
+  ecrit a moitie, la base refuse ou accepte.
+#}
+<h1>Qandi n’a pas pu répondre</h1>
+<p>Quelque chose a échoué de notre côté. Tes données sont intactes&nbsp;: rien n’est
+   écrit à moitié. Réessaie dans un instant.</p>
+<p><a class="btn btn--plein" href="/accueil">Le tableau</a></p>
+{% endblock %}

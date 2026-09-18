@@ -121,11 +121,30 @@
     return bloc;
   }
 
+  /* ------------------------------------------------------ la session morte
+
+     UN SEUL ENDROIT QUI TRAITE UN 401. La session tombe apres trente jours,
+     ou quand on est sorti depuis un autre appareil ; au milieu d'une action,
+     la personne lisait « Deplacement refuse — le serveur a repondu 401 » et
+     restait sur une page morte. Chaque script passe sa reponse ici avant de
+     la lire : un 401 renvoie a l'entree, avec la raison, et coupe la chaine.
+     Le chemin d'origine ne part pas dans l'URL — une redirection qui le
+     transporte est une redirection ouverte des qu'on oublie de la valider. */
+
+  function sur401(r) {
+    if (r && r.status === 401) {
+      window.location.assign("/entrer?raison=expiree");
+      throw new Error("ta session a expiré — retour à l’entrée");
+    }
+    return r;
+  }
+
   window.Atelier = window.Atelier || {};
   window.Atelier.avis = avis;
   // Le retour aussi : la page Profil enregistre l'identite et la cible sans
   // recharger, et un succes qui ne se dit nulle part ressemble a rien.
   window.Atelier.retour = retour;
+  window.Atelier.sur401 = sur401;
 
   /* ------------------------------------------------------------- le reseau
 
@@ -137,7 +156,7 @@
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(corps)
-    }).then(function (r) {
+    }).then(sur401).then(function (r) {
       if (!r.ok) throw new Error("le serveur a répondu " + r.status);
       return r.json();
     });

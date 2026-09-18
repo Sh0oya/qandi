@@ -48,6 +48,7 @@
     f.forEach(function (x) { corps.append("fichier", x); });
 
     fetch("/api/profil/deposer", { method: "POST", body: corps })
+      .then(window.Atelier.sur401)       // session morte : retour a l'entree
       .then(function (r) {
         return r.json().catch(function () { return {}; }).then(function (d) {
           if (!r.ok) throw new Error(d.detail || ("le serveur a répondu " + r.status));
