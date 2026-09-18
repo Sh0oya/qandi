@@ -37,6 +37,7 @@ from __future__ import annotations
 
 import json
 from datetime import datetime, timezone
+from typing import Callable
 
 from cvgen.adapters import llm
 from cvgen.app import depot as _depot
@@ -44,7 +45,10 @@ from cvgen.app import espace
 from cvgen.app import profile as _profil
 from cvgen.core.cv.entretien import (QUESTIONS_SCHEMA, etayes, schema_versement,
                                      verifier_versement)
+from cvgen.core.cv.fusion import _proches, pour_comparer_mots
 from cvgen.settings import Config
+
+Logger = Callable[[str], None]
 
 ETAPES = ("identite", "cv", "relecture", "discussion", "cible", "fini")
 
@@ -74,6 +78,21 @@ ETIQUETTES = {
 # Le seuil est un arbitrage, pas une mesure : il se deplacera quand on aura des
 # abandons a regarder.
 MAX_TOURS = 4
+
+# Les colonnes de `question` venues par 006, EN GROUPE : la base les connait
+# toutes ou aucune. Sans elles, on lit et on insere sans, et le compte des
+# tours retombe sur l'ancien comptage par sujet — en le disant.
+COLONNES_006 = ("tour", "pourquoi", "exemple")
+SQL_006_ABSENTE = "discussion sans tours ni pourquoi : applique supabase/006_entretien.sql"
+
+# Le pourquoi des questions que le depot ouvre : elles viennent du document,
+# pas du modele questionneur, et n'en ont donc pas en propre.
+POURQUOI_DEPOT = "Le CV laisse ce point ambigu ; ta réponse tranche."
+
+# La question sous laquelle une carte libre range ce que la personne ajoute
+# d'elle-meme. Une ligne `question` deja repondue : le rangement ne fait pas
+# la difference, et c'est le but.
+TEXTE_LIBRE = "Ce que tu as voulu ajouter toi-même"
 
 
 class BienvenueError(RuntimeError):
@@ -407,19 +426,77 @@ def _sans_doublon(valeurs: list) -> list:
 # ------------------------------------------------------------- 4. la discussion
 
 
-def ouvrir_questions(textes: list[str], sujet: str = "") -> int:
-    """Range des questions ouvertes dans leur table. Rend le nombre ecrit."""
+def _colonne_006_refusee(exc: Exception) -> bool:
+    """PostgREST nomme la colonne qu'il ne connait pas : « column question.tour
+    does not exist » sur un select, « Could not find the 'tour' column of
+    'question' » sur un insert. On reconnait l'une ou l'autre forme, pour
+    l'une des trois colonnes de 006 — et rien d'autre : un reseau qui tousse
+    n'est pas une migration absente."""
+    texte = str(getattr(exc, "message", "") or exc)
+    return any(f"question.{c}" in texte or f"'{c}'" in texte for c in COLONNES_006)
+
+
+def ouvrir_questions(textes: list, sujet: str = "", tour: int | None = None,
+                     log: Logger = print) -> int:
+    """Range des questions ouvertes dans leur table. Rend le nombre ecrit.
+
+    `textes` accepte des chaines, ou des dicts `{texte, pourquoi, exemple}`
+    tels que le modele les rend. `tour` est le lot dont elles viennent ; les
+    questions du depot n'en ont pas.
+    """
     lignes = []
-    for texte in textes:
-        propre = str(texte or "").strip()
+    for brut in textes:
+        detail = brut if isinstance(brut, dict) else {"texte": brut}
+        propre = str(detail.get("texte") or "").strip()
         if len(propre) < 8:
             continue
-        lignes.append({"utilisateur": espace.actuel(), "genre": "profil",
-                       "texte": propre[:2000], "sujet": sujet or None})
+        ligne = {"utilisateur": espace.actuel(), "genre": "profil",
+                 "texte": propre[:2000], "sujet": sujet or None}
+        if tour is not None:
+            ligne["tour"] = int(tour)
+        for cle in ("pourquoi", "exemple"):
+            if detail.get(cle):
+                ligne[cle] = str(detail[cle])[:1000]
+        lignes.append(ligne)
     if not lignes:
         return 0
-    espace.base().table("question").insert(lignes).execute()
+    _inserer_questions(lignes, log)
     return len(lignes)
+
+
+def _inserer_questions(lignes: list[dict], log: Logger = print) -> list[dict]:
+    """Insere, et retombe sans les colonnes de 006 si la base les refuse.
+
+    L'essai d'abord, le repli ensuite : on ne veut pas perdre `tour` et
+    `pourquoi` sur une base qui les connait pour proteger une base qui ne les
+    connait pas encore. Le repli laisse une ligne de journal, parce qu'une
+    discussion sans tours est un souci d'exploitation qui doit se lire.
+    """
+    try:
+        return espace.base().table("question").insert(lignes).execute().data or []
+    except Exception as exc:                                   # noqa: BLE001
+        if not _colonne_006_refusee(exc):
+            raise
+    log(SQL_006_ABSENTE)
+    sans = [{k: v for k, v in l.items() if k not in COLONNES_006} for l in lignes]
+    return espace.base().table("question").insert(sans).execute().data or []
+
+
+def _lire_questions(fabriquer, colonnes: str) -> list[dict]:
+    """Lit avec les colonnes de 006, et relit sans si la base les refuse.
+
+    MEME MOTIF QUE `profile.FACULTATIVES` : un ecran ne devient pas blanc
+    parce qu'un `alter table` attend. `fabriquer(colonnes)` rend la requete
+    prete a executer ; les filtres sont les memes dans les deux essais.
+    """
+    avec = colonnes + ", " + ", ".join(COLONNES_006)
+    try:
+        lignes = fabriquer(avec).execute().data
+    except Exception as exc:                                   # noqa: BLE001
+        if not _colonne_006_refusee(exc):
+            raise
+        lignes = fabriquer(colonnes).execute().data
+    return [dict(l) for l in (lignes or [])]
 
 
 # Ce que chaque genre veut dire a l'ecran. `indetermine` est le genre des
@@ -440,23 +517,105 @@ def questions_ouvertes(limite: int = 8, genre: str | None = "profil") -> list[di
 
     L'ordre est le plus ancien d'abord : une question qui attend depuis trois
     mois passe avant celle de ce matin, sinon elle n'est jamais atteinte.
+    Chaque ligne porte `pourquoi` : celui du modele, ou le generique du depot.
     """
-    requete = espace.base().table("question").select(
-        "id, texte, sujet, genre, candidature, cree_le").is_("reponse", "null")
-    if genre:
-        requete = requete.eq("genre", genre)
-    lignes = requete.order("cree_le", desc=False).limit(limite).execute().data
-    return [dict(l) for l in (lignes or [])]
+    def fabriquer(colonnes):
+        requete = espace.base().table("question").select(colonnes).is_("reponse", "null")
+        if genre:
+            requete = requete.eq("genre", genre)
+        return requete.order("cree_le", desc=False).limit(limite)
+
+    lignes = _lire_questions(fabriquer, "id, texte, sujet, genre, candidature, cree_le")
+    for ligne in lignes:
+        if not ligne.get("pourquoi") and ligne.get("sujet") == "depot":
+            ligne["pourquoi"] = POURQUOI_DEPOT
+    return lignes
+
+
+def _titre_du_sujet(sujet: str, experiences: dict) -> str:
+    """L'intertitre lisible d'un sujet. Aucun appel modele : le sujet est un
+    texte libre du modele (« experience:concilium ») ou un mot du code
+    (« depot », « libre », « relance:2 »), et on le traduit ici."""
+    sujet = str(sujet or "")
+    if sujet == "depot":
+        return "Ce que ton CV laisse ouvert"
+    if sujet == "libre":
+        return "Ce que tu as ajouté toi-même"
+    if sujet.startswith("relance:"):
+        return "Ta réponse en appelle une autre"
+    if sujet in ("", "entretien", "essai"):
+        return "Sur ton parcours"
+    _, _, reste = sujet.partition(":")
+    mot = reste or sujet
+    # « experience:concilium » designe une ligne du profil : on rend son
+    # employeur et son intitule tels qu'ils y sont ecrits.
+    for cle, exp in (experiences or {}).items():
+        employeur = str(exp.get("employeur") or "").strip()
+        if _cle_lisible(mot) in (cle, _cle_lisible(employeur)):
+            intitule = str(exp.get("intitule") or "").strip()
+            return f"{employeur} — {intitule}" if intitule else employeur
+    lisible = mot.replace("_", " ").replace("-", " ").strip()
+    return lisible[:1].upper() + lisible[1:] if lisible else "Sur ton parcours"
+
+
+def _titres_des_offres(identifiants: list[str]) -> dict[str, str]:
+    """« Nee de l'offre Sillage — SE EMEA », par candidature. Une seule lecture."""
+    if not identifiants:
+        return {}
+    lignes = espace.base().table("candidature").select(
+        "id, entreprise, intitule").in_("id", identifiants).execute().data or []
+    titres = {}
+    for l in lignes:
+        entreprise = str(l.get("entreprise") or "").strip()
+        intitule = str(l.get("intitule") or "").strip()
+        quoi = " — ".join(x for x in (entreprise, intitule) if x)
+        titres[str(l["id"])] = f"Née de l’offre {quoi}" if quoi else "Née d’une offre"
+    return titres
+
+
+def _sous_groupes(genre: str, ouvertes: list[dict]) -> list[dict]:
+    """Les questions d'un genre, par sujet, dans l'ordre de premiere apparition.
+
+    LES QUESTIONS DISENT DE QUOI ELLES PARLENT. Une liste plate se lit comme
+    un formulaire ; « Concilium — assistant chef de projet » au-dessus de
+    trois questions se lit comme quelqu'un qui a lu le CV et en parle.
+    """
+    if genre == "offre":
+        titres = _titres_des_offres(sorted({str(q.get("candidature"))
+                                            for q in ouvertes if q.get("candidature")}))
+
+        def titre_de(q):
+            return titres.get(str(q.get("candidature") or ""), "Née d’une offre")
+    elif genre == "profil":
+        experiences = (_profil.ligne().get("contenu") or {}).get("experience") or {}
+
+        def titre_de(q):
+            return _titre_du_sujet(q.get("sujet") or "", experiences)
+    else:
+        def titre_de(q):
+            return ""
+    sous: list[dict] = []
+    for q in ouvertes:
+        titre = titre_de(q)
+        bloc = next((b for b in sous if b["titre"] == titre), None)
+        if bloc is None:
+            bloc = {"titre": titre, "questions": []}
+            sous.append(bloc)
+        bloc["questions"].append(q)
+    return sous
 
 
 def questions_par_genre(limite_par_genre: int = 12) -> list[dict]:
-    """Les questions ouvertes, rangees par genre, pour l'ecran de profil."""
+    """Les questions ouvertes, rangees par genre puis par sujet, pour l'ecran
+    de profil. `questions` reste la liste plate du genre ; `sujets` la meme
+    liste decoupee, avec un intertitre lisible par bloc."""
     groupes = []
     for genre, (titre, mot) in GENRES.items():
         ouvertes = questions_ouvertes(limite=limite_par_genre, genre=genre)
         if ouvertes:
             groupes.append({"genre": genre, "titre": titre, "mot": mot,
-                            "questions": ouvertes})
+                            "questions": ouvertes,
+                            "sujets": _sous_groupes(genre, ouvertes)})
     return groupes
 
 
@@ -473,13 +632,29 @@ def groupes_pour_le_parcours(limite: int = 12) -> list[dict]:
     ouvertes = questions_ouvertes(limite=limite, genre="profil")
     if not ouvertes:
         return []
-    return [{"genre": "profil", "titre": titre, "mot": mot, "questions": ouvertes}]
+    return [{"genre": "profil", "titre": titre, "mot": mot, "questions": ouvertes,
+             "sujets": _sous_groupes("profil", ouvertes)}]
 
 
 def combien_ouvertes() -> int:
     try:
         return espace.base().table("question").select(
             "id", count="exact").is_("reponse", "null").execute().count or 0
+    except Exception:                                          # noqa: BLE001
+        return 0
+
+
+def combien_connues() -> int:
+    """Toutes les questions du parcours, ouvertes, repondues ou passees.
+
+    C'est ce nombre que le script du parcours lit avant d'appeler le modele
+    tout seul : a zero, un ecran vide qui attend un clic ne dit pas qu'il
+    attend un clic ; au-dessus, la personne a deja de quoi lire ou a deja
+    repondu, et un appel modele non demande serait un appel paye pour rien.
+    """
+    try:
+        return espace.base().table("question").select(
+            "id", count="exact").eq("genre", "profil").execute().count or 0
     except Exception:                                          # noqa: BLE001
         return 0
 
@@ -492,20 +667,33 @@ def questions_repondues(limite: int = 40, genre: str | None = "profil") -> list[
     personne qui parle de la meme experience. Les filtrer par genre ici revenait
     a jeter les deux tiers de ce qu'on venait de demander.
     """
-    requete = espace.base().table("question").select(
-        "id, texte, reponse, genre, versee_le").not_.is_("reponse", "null")
-    if genre:
-        requete = requete.eq("genre", genre)
-    lignes = requete.order("repondue_le", desc=True).limit(limite).execute().data
-    return [dict(l) for l in (lignes or []) if l.get("reponse")]
+    return [l for l in _repondues_ou_passees(limite, genre) if l.get("reponse")]
+
+
+def questions_passees(limite: int = 40, genre: str | None = "profil") -> list[dict]:
+    """Les « je ne sais pas » : une reponse vide, une question fermee."""
+    return [l for l in _repondues_ou_passees(limite, genre) if not l.get("reponse")]
+
+
+def _repondues_ou_passees(limite: int, genre: str | None) -> list[dict]:
+    def fabriquer(colonnes):
+        requete = espace.base().table("question").select(colonnes).not_.is_("reponse", "null")
+        if genre:
+            requete = requete.eq("genre", genre)
+        return requete.order("repondue_le", desc=True).limit(limite)
+
+    return _lire_questions(fabriquer, "id, texte, reponse, genre, sujet, versee_le")
 
 
 def repondre(identifiant: str, texte: str) -> None:
+    """Ecrit la reponse, et REMET `versee_le` A NULL : une reponse qui change
+    est une reponse a ranger de nouveau, y compris celle qu'on corrige apres
+    un refus — sinon la correction n'aurait aucun effet."""
     propre = str(texte or "").strip()
     if len(propre) < 3:
         raise BienvenueError("cette réponse est trop courte pour dire quelque chose")
     rendu = espace.base().table("question").update({
-        "reponse": propre[:4000], "repondue_le": _maintenant(),
+        "reponse": propre[:4000], "repondue_le": _maintenant(), "versee_le": None,
     }).eq("id", identifiant).execute().data
     if not rendu:
         # Zero ligne touchee : l'identifiant n'existe pas, ou il est a quelqu'un
@@ -523,6 +711,25 @@ def passer(identifiant: str) -> None:
     espace.base().table("question").update({
         "reponse": "", "repondue_le": _maintenant(), "versee_le": _maintenant(),
     }).eq("id", identifiant).execute()
+
+
+def ajouter_libre(texte: str, log: Logger = print) -> str:
+    """La carte libre : ce que le CV ne dit pas et que la personne veut dire.
+
+    Une ligne `question` deja repondue, sous un texte fixe et le sujet
+    « libre ». Elle passe ensuite par le meme rangement, la meme citation, la
+    meme verification que les autres : la regle anti-invention ne bouge pas,
+    seul le declencheur change — ce n'est plus le modele qui a demande.
+    Rend l'identifiant de la ligne.
+    """
+    propre = str(texte or "").strip()
+    if len(propre) < 3:
+        raise BienvenueError("écris au moins quelques mots")
+    ligne = {"utilisateur": espace.actuel(), "genre": "profil", "sujet": "libre",
+             "texte": TEXTE_LIBRE, "reponse": propre[:4000],
+             "repondue_le": _maintenant()}
+    creees = _inserer_questions([ligne], log)
+    return str(creees[0]["id"]) if creees else ""
 
 
 SYSTEME_QUESTIONS = """\
@@ -547,6 +754,8 @@ Ce que tu cherches, dans cet ordre :
 REGLES DE FORME :
 - une question porte sur UN sujet. Une question double recoit une demi-reponse ;
 - pas de question dont la reponse est deja dans le profil. Relis-le d'abord ;
+- pas de question deja posee, meme reformulee — et une question marquee « sans
+  reponse » a ete passee volontairement : ne la repose pas ;
 - pas de question fermee : « as-tu utilise Python ? » ne rend rien ;
 - `pourquoi` dit en une phrase ce que la reponse va changer. Une question dont on
   ne voit pas l'usage se repond mal, ou pas du tout ;
@@ -573,13 +782,52 @@ LA REGLE UNIQUE : tu ne rends que ce que la REPONSE dit.
 - `valeur` est redigee pour un CV : une phrase, un fait, pas un paragraphe.
 
 `signale` porte ce que la reponse dit et que tu ne peux pas ranger : une
-contradiction avec le profil, une information qui appelle une question de plus.
-C'est utile, ce n'est pas un echec.
+contradiction avec le profil. C'est utile, ce n'est pas un echec.
+
+`relances` porte les questions que la reponse appelle : un gain sans chiffre, un
+outil sans duree, un « on » sans equipe. Au plus trois, chacune avec le `repere`
+de la reponse qui l'a provoquee et `pourquoi` en une phrase. Tu ne fais que
+demander : la reponse repassera par la meme porte citee.
 """
 
 
-def _profil_pour_le_modele() -> str:
-    ligne = _profil.ligne()
+def _noms_du_profil(contenu: dict) -> list[str]:
+    """Ce qui, dans un texte, designe LE CAS DE LA PERSONNE : ses employeurs,
+    les cles de ses experiences, ses technologies, ses projets."""
+    noms: list[str] = []
+    for cle, exp in (contenu.get("experience") or {}).items():
+        noms += [str(cle), str((exp or {}).get("employeur") or "")]
+        noms += [str(t) for t in ((exp or {}).get("technologies") or [])]
+    pile = contenu.get("tech_stack") or {}
+    noms += [str(t) for t in (pile.get("citees_cv") or []) + (pile.get("confirmees") or [])]
+    noms += [str((p or {}).get("nom") or "") for p in (contenu.get("projects") or [])]
+    return [n for n in noms if n.strip()]
+
+
+def _exemple_sur_soi(exemple: str, contenu: dict) -> bool:
+    """L'exemple nomme-t-il un employeur, une technologie, un projet de la
+    personne ?
+
+    LA CONSIGNE DEMANDE UN CAS INVENTE ET MANIFESTEMENT DIFFERENT, ET LE
+    MODELE L'IGNORE : sur un vrai profil, il a rendu « J'ai pilote le
+    parametrage et forme 15 caristes ; le taux d'erreur... » pour la question
+    sur le WMS de l'employeur reel — une affirmation inventee SUR le cas de la
+    personne, posee dans sa propre zone de reponse. Un placeholder n'entre
+    jamais dans le profil, mais c'etait la seule phrase inventee de l'ecran.
+    Une consigne n'est pas une garantie ; la garde est en Python.
+    """
+    mots = set(pour_comparer_mots(exemple))
+    if not mots:
+        return False
+    for nom in _noms_du_profil(contenu):
+        propres = [m for m in pour_comparer_mots(nom) if len(m) >= 2]
+        if propres and all(m in mots for m in propres):
+            return True
+    return False
+
+
+def _profil_pour_le_modele(ligne: dict | None = None) -> str:
+    ligne = ligne if ligne is not None else _profil.ligne()
     contenu = _profil.filtrer(ligne.get("contenu") or {})
     cible = ligne.get("cible")
     morceaux = ["=== PROFIL ACTUEL ===",
@@ -590,25 +838,65 @@ def _profil_pour_le_modele() -> str:
     return "\n".join(morceaux)
 
 
-def prochaines_questions(config: Config, on_usage=None) -> dict:
+def _tours_joues(deja: list[dict], log: Logger = print) -> tuple[int, bool]:
+    """Le nombre de tours joues, et si la base sait compter.
+
+    AVEC 006, un tour est un tour : `count(distinct tour)`. SANS 006, aucune
+    ligne ne porte la cle `tour` (la relecture sans les colonnes l'a retiree)
+    et on retombe sur l'ancien comptage par sujet — qui atteint le plafond des
+    le premier appel, puisque chaque question du modele porte son propre sujet
+    — en l'ecrivant dans le journal, parce que c'est exactement le defaut que
+    006 corrige.
+    """
+    if not deja:
+        return 0, True
+    if any("tour" in q for q in deja):
+        return len({int(q["tour"]) for q in deja if q.get("tour") is not None}), True
+    log(SQL_006_ABSENTE + " (tours comptes par sujet)")
+    return len({q.get("sujet") for q in deja if q.get("sujet")}), False
+
+
+def _doublon(texte: str, connues: list[str]) -> bool:
+    return any(_proches(texte, deja) for deja in connues)
+
+
+def prochaines_questions(config: Config, on_usage=None, log: Logger = print) -> dict:
     """Demande au modele les questions suivantes, et les range.
 
-    Les questions deja posees lui sont donnees pour qu'il ne les repose pas :
-    sans ca, la deuxieme passe redemande la premiere, ce qui donne l'impression
-    tres nette de parler a quelque chose qui n'ecoute pas.
+    Les questions deja posees lui sont donnees pour qu'il ne les repose pas —
+    y compris celles passees d'un « je ne sais pas », annotees : sans ca, la
+    deuxieme passe redemandait la premiere, ce qui donne l'impression tres
+    nette de parler a quelque chose qui n'ecoute pas. Et comme une consigne
+    n'est pas une garantie, chaque question rendue est comparee EN PYTHON a
+    celles qui existent (`fusion._proches`) : les doublons sont ecartes et
+    comptes, pour que l'ecran puisse le dire.
+
+    Rend `{questions, suffisant, reste_a_couvrir, fin, ecartees, tour}` ;
+    `fin` vaut « assez de tours » quand c'est le plafond qui a refuse, et pas
+    le modele — les deux fins ne se disent pas avec la meme phrase.
     """
-    deja = questions_ouvertes(limite=40) + questions_repondues(limite=40)
-    tours = len({q.get("sujet") for q in deja if q.get("sujet")})
+    ouvertes = questions_ouvertes(limite=40)
+    repondues = questions_repondues(limite=40)
+    passees = questions_passees(limite=40)
+    deja = ouvertes + repondues + passees
+    tours, comptes = _tours_joues(deja, log)
     if tours >= MAX_TOURS:
-        return {"questions": [], "suffisant": True,
-                "reste_a_couvrir": [], "fin": "assez de tours"}
+        return {"questions": [], "suffisant": False, "reste_a_couvrir": [],
+                "fin": "assez de tours", "ecartees": 0, "tour": tours}
+    tour = tours + 1 if comptes else None
 
-    historique = "\n".join(
-        f"- {q['texte']}" + (f"\n  réponse : {q['reponse'][:400]}" if q.get("reponse") else "")
-        for q in deja) or "(aucune)"
+    def ligne_historique(q: dict) -> str:
+        texte = f"- {q['texte']}"
+        if q.get("reponse"):
+            return texte + f"\n  réponse : {q['reponse'][:400]}"
+        if q.get("reponse") == "":
+            return texte + "\n  (sans réponse — ne pas reposer)"
+        return texte
+    historique = "\n".join(ligne_historique(q) for q in deja) or "(aucune)"
 
+    profil = _profil.ligne()
     reponse = llm.call(
-        config.engine, SYSTEME_QUESTIONS, _profil_pour_le_modele(),
+        config.engine, SYSTEME_QUESTIONS, _profil_pour_le_modele(profil),
         f"=== DEJA POSE ===\n{historique}\n\n"
         f"Pose au plus {QUESTIONS_SCHEMA['properties']['questions']['maxItems']} "
         f"questions nouvelles.",
@@ -617,18 +905,66 @@ def prochaines_questions(config: Config, on_usage=None) -> dict:
     if not isinstance(reponse, dict):
         raise BienvenueError("la préparation des questions n’a rien rendu d’exploitable")
 
-    posees = [q for q in (reponse.get("questions") or []) if q.get("texte")]
-    lignes = [{"utilisateur": espace.actuel(), "genre": "profil",
-               "texte": str(q["texte"])[:2000],
-               "sujet": str(q.get("sujet") or "entretien")[:200]}
-              for q in posees]
+    # LA MEME PROJECTION QUE L'INSERTION : texte, sujet, pourquoi, exemple.
+    # `additionalProperties: false` n'est pas applique cote API (voir
+    # `adapters/llm`), et le modele a rendu une cle « pourwhy » hors schema :
+    # la route ne rend que ce que le schema permet, pas ce que le modele a
+    # ecrit. Un `exemple` qui parle du cas de la personne est vide.
+    contenu_actuel = profil.get("contenu") or {}
+    connues = [str(q.get("texte") or "") for q in deja]
+    posees, ecartees = [], 0
+    for q in reponse.get("questions") or []:
+        q = q if isinstance(q, dict) else {}
+        texte = str(q.get("texte") or "").strip()
+        if not texte:
+            continue
+        if _doublon(texte, connues):
+            ecartees += 1
+            continue
+        connues.append(texte)
+        exemple = str(q.get("exemple") or "").strip()
+        if _exemple_sur_soi(exemple, contenu_actuel):
+            exemple = ""
+        posees.append({"texte": texte, "sujet": str(q.get("sujet") or "entretien"),
+                       "pourquoi": str(q.get("pourquoi") or ""), "exemple": exemple})
+
+    lignes = []
+    for q in posees:
+        ligne = {"utilisateur": espace.actuel(), "genre": "profil",
+                 "texte": q["texte"][:2000], "sujet": q["sujet"][:200]}
+        if tour is not None:
+            ligne["tour"] = tour
+        for cle in ("pourquoi", "exemple"):
+            if q.get(cle):
+                ligne[cle] = str(q[cle])[:1000]
+        lignes.append(ligne)
     if lignes:
-        espace.base().table("question").insert(lignes).execute()
+        _inserer_questions(lignes, log)
     return {"questions": posees, "suffisant": bool(reponse.get("suffisant")),
-            "reste_a_couvrir": reponse.get("reste_a_couvrir") or []}
+            "reste_a_couvrir": reponse.get("reste_a_couvrir") or [],
+            "fin": "", "ecartees": ecartees, "tour": tour or 0}
 
 
-def verser(config: Config, on_usage=None) -> dict:
+# Ou un ajout est range, dit a la personne : « Chez Nexalis » pour une
+# experience connue, le nom du bloc sinon.
+LIBELLES_BLOCS = {
+    "experience": "Atouts", "projects": "Projets", "chiffres_verifies": "Chiffres vérifiés",
+    "atouts": "Atouts", "tech_stack": "Technologies confirmées",
+    "certifications": "Certifications", "known_gaps": "Trous connus",
+}
+
+
+def _ou(ajout: dict, contenu: dict) -> str:
+    bloc = str(ajout.get("bloc") or "")
+    cle = _cle_lisible(str(ajout.get("cle") or ""))
+    if bloc == "experience":
+        exp = (contenu.get("experience") or {}).get(cle)
+        if exp:
+            return f"Chez {exp.get('employeur') or cle}"
+    return LIBELLES_BLOCS.get(bloc, bloc)
+
+
+def verser(config: Config, on_usage=None, log: Logger = print) -> dict:
     """Range les reponses non encore versees dans le profil.
 
     ON PROPOSE, ON VERIFIE, PUIS ON ECRIT. Le modele rend des ajouts cites ;
@@ -636,11 +972,26 @@ def verser(config: Config, on_usage=None) -> dict:
     censee venir ; seuls les ajouts qui passent entrent dans le profil. Les
     autres sont rendus a l'appelant pour etre montres — un refus visible vaut
     mieux qu'un refus silencieux.
+
+    Rend `ajoutes` comme une LISTE `{bloc, cle, valeur, citation, ou}` et
+    `combien` : c'est la synthese « voila ce que j'ai retenu de toi », faite
+    des entrees verifiees, sans phrase inventee. Un compte seul ne disait
+    jamais CE qui etait entre.
+
+    `versee_le` N'EST POSE QUE SUR LES QUESTIONS DONT TOUS LES AJOUTS SONT
+    PASSES. Marquer versee une reponse dont un ajout a ete refuse fermait la
+    carte : le conseil « reformule avec tes mots » n'avait plus aucun geste
+    possible. Les autres restent a ranger, et l'ecran rouvre leur carte.
+
+    Les `relances` du modele deviennent des questions ouvertes du tour
+    courant, sous le sujet « relance:<repere> » : il ne fait que demander, la
+    reponse repassera par cette meme porte.
     """
     en_attente = [q for q in questions_repondues(limite=40, genre=None)
                   if not q.get("versee_le") and str(q.get("reponse") or "").strip()]
     if not en_attente:
-        return {"ajoutes": 0, "non_etayes": [], "signale": []}
+        return {"ajoutes": [], "combien": 0, "non_etayes": [], "signale": [],
+                "relances": [], "relances_ecartees": 0}
 
     # UN REPERE COURT PAR REPONSE, ET C'EST LUI QUE LE MODELE CITE. Voir
     # `core/cv/entretien._ajout` : lui faire recopier un uuid de trente-six
@@ -677,13 +1028,81 @@ def verser(config: Config, on_usage=None) -> dict:
     if gardes:
         _profil.enregistrer({"contenu": contenu})
 
-    # Les questions sont marquees versees meme quand rien n'a ete retenu : la
-    # reponse a bien ete traitee, et la reposer ne donnerait pas mieux.
-    espace.base().table("question").update({"versee_le": _maintenant()}).in_(
-        "id", [str(q["id"]) for q in en_attente]).execute()
+    # Le refus dit quelle question rouvrir : son identifiant, son texte et la
+    # reponse telle qu'elle a ete donnee, pour la preremplir. `a_corriger`
+    # distingue « cette phrase n'est pas dans ta reponse » (un geste possible)
+    # d'une citation trop courte (un simple avis).
+    for refus in non_etayes:
+        q = reperes.get(refus.get("repere") or "")
+        if q:
+            refus.update({"question": str(q["id"]), "texte": q["texte"],
+                          "reponse": str(q["reponse"])})
+        refus["a_corriger"] = bool(q) and "pas dans ta réponse" in refus["motif"]
+    # SEUL UN REFUS QUI LAISSE UN GESTE GARDE LA QUESTION A RANGER. Un refus
+    # « citation trop courte » est un avis : aucune carte ne se rouvre. Le
+    # compter ici laissait la question « a ranger » sans issue — chaque clic
+    # sur « Ranger » la renvoyait au modele (un appel paye par clic), qui
+    # rendait le meme avis, et les ajouts deja passes se reproposaient.
+    a_reprendre = {refus["question"] for refus in non_etayes if refus.get("a_corriger")}
 
-    return {"ajoutes": len(gardes), "non_etayes": non_etayes,
-            "signale": propose.get("signale") or []}
+    # Les questions sont marquees versees meme quand rien n'a ete retenu : la
+    # reponse a bien ete traitee, et la reposer ne donnerait pas mieux. SAUF
+    # celles dont un ajout a ete refuse : elles restent a corriger.
+    versees = [str(q["id"]) for q in en_attente if str(q["id"]) not in a_reprendre]
+    if versees:
+        espace.base().table("question").update({"versee_le": _maintenant()}).in_(
+            "id", versees).execute()
+
+    relances, relances_ecartees = _ranger_les_relances(
+        propose.get("relances") or [], reperes, log)
+
+    return {"ajoutes": [{"bloc": a.get("bloc"), "cle": a.get("cle") or "",
+                         "valeur": a.get("valeur"), "citation": a.get("citation"),
+                         "ou": _ou(a, contenu)} for a in gardes],
+            "combien": len(gardes), "non_etayes": non_etayes,
+            "signale": propose.get("signale") or [], "relances": relances,
+            "relances_ecartees": relances_ecartees}
+
+
+def _ranger_les_relances(brutes: list, reperes: dict,
+                         log: Logger = print) -> tuple[list[dict], int]:
+    """Les relances deviennent des questions ouvertes du tour courant.
+
+    Meme dedoublonnage que les questions du modele : une relance qui repose
+    une question deja en base n'est pas gardee — SAUF CONTRE LA QUESTION
+    QU'ELLE RELANCE. Une relance reprend par construction les mots de la
+    reponse floue qu'elle precise (« Quel resultat chiffre a eu ton role chez
+    Nexalis ? » apres « Quel etait ton role chez Nexalis ? ») : comparee a
+    son origine, elle etait un doublon a 100 % et partait sans etre dite,
+    exactement dans le cas pour lequel les relances existent. Rend les
+    relances gardees et le nombre d'ecartees, pour que l'ecran le dise.
+
+    Sans 006, pas de tour : la relance est ouverte quand meme, c'est le
+    comptage qui retombe.
+    """
+    if not brutes:
+        return [], 0
+    deja = (questions_ouvertes(limite=40) + questions_repondues(limite=40)
+            + questions_passees(limite=40))
+    tours, comptes = _tours_joues(deja, log)
+    tour = max(tours, 1) if comptes else None
+    connues = [str(q.get("texte") or "") for q in deja]
+    gardees, ecartees = [], 0
+    for r in brutes:
+        texte = str((r or {}).get("texte") or "").strip()
+        repere = str((r or {}).get("repere") or "")
+        if len(texte) < 8 or repere not in reperes:
+            continue
+        origine = str(reperes[repere].get("texte") or "")
+        if _doublon(texte, [t for t in connues if t != origine]):
+            ecartees += 1
+            continue
+        connues.append(texte)
+        ouvrir_questions([{"texte": texte, "pourquoi": (r or {}).get("pourquoi")}],
+                         sujet=f"relance:{repere}", tour=tour, log=log)
+        gardees.append({"texte": texte, "pourquoi": str((r or {}).get("pourquoi") or ""),
+                        "repere": repere, "question": str(reperes[repere]["id"])})
+    return gardees, ecartees
 
 
 def _poser_ajout(contenu: dict, ajout: dict) -> dict:
@@ -725,8 +1144,13 @@ def _poser_ajout(contenu: dict, ajout: dict) -> dict:
         return contenu
 
     if bloc == "projects":
-        contenu["projects"] = list(contenu.get("projects") or []) + [
-            {"nom": ajout.get("cle") or valeur[:40], "quoi": valeur}]
+        projets = list(contenu.get("projects") or [])
+        # Le meme critere que `_sans_doublon` sur les listes plates : sans lui,
+        # `projects` etait le seul bloc a recevoir un doublon a chaque
+        # rangement d'une reponse deja rangee.
+        if any(str(p.get("quoi") or "").strip().lower() == valeur.lower() for p in projets):
+            return contenu
+        contenu["projects"] = projets + [{"nom": ajout.get("cle") or valeur[:40], "quoi": valeur}]
         return contenu
 
     # Les blocs qui sont des listes plates.

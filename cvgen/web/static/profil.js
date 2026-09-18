@@ -109,7 +109,10 @@
     }
     if (b.dataset.agir === "plus-de-questions") return discussion.demander(b);
     if (b.dataset.agir === "verser") {
-      return discussion.verser(b).then(function () {
+      return discussion.verser(b).then(function (d) {
+        // Rien n'a ete envoye (une reponse refusee, pas corrigee) : le
+        // script l'a dit, et le profil n'a pas change.
+        if (!d) return;
         enAttente = 0;
         // Le profil a change : on le relit plutot que de deviner ce qui s'y
         // trouve maintenant. Un ecran qui affirme sans avoir relu ment tot ou

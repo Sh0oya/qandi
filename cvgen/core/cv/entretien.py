@@ -34,6 +34,9 @@ _STR = {"type": "string"}
 
 MAX_QUESTIONS = 4
 MAX_AJOUTS = 12
+# Une relance par reponse floue, pas un second questionnaire : au-dela, le
+# rangement devient un tour de questions deguise.
+MAX_RELANCES = 3
 
 # En dessous, une « citation » ne prouve rien : « Python » se retrouve dans
 # n'importe quelle reponse qui parle de code. Le seuil est le meme que celui du
@@ -135,6 +138,26 @@ def _ajout(cles_connues: tuple[str, ...] = (),
     )
 
 
+def _relance(reperes: tuple[str, ...] = ()) -> dict:
+    """Une question de plus, nee d'une reponse. LA MEME FORME QUE `_QUESTION`.
+
+    Le modele peut relancer sur une reponse floue — « un gros gain de temps »
+    appelle « combien, sur quoi ? » — mais il ne peut que DEMANDER : il n'y a
+    ici ni `valeur` ni `reponse`, seulement le texte de la question, ce que
+    sa reponse changera, et le repere de la reponse qui l'a provoquee. La
+    reponse repassera par la meme porte citee que les autres.
+    """
+    return _obj(
+        {
+            "texte": _STR,
+            "pourquoi": _STR,
+            "repere": ({"type": "string", "enum": list(reperes)} if reperes
+                       else _STR),
+        },
+        ["texte", "pourquoi", "repere"],
+    )
+
+
 def schema_versement(cles_connues: tuple[str, ...] = (),
                      reperes: tuple[str, ...] = ()) -> dict:
     """Le contrat de versement, ajuste au profil et aux reponses du moment."""
@@ -142,11 +165,14 @@ def schema_versement(cles_connues: tuple[str, ...] = (),
         {
             "ajouts": _arr(_ajout(cles_connues, reperes), MAX_AJOUTS),
             # Ce que la reponse dit mais qu'on ne peut pas ranger : une
-            # contradiction avec le profil, une information qui appelle une
-            # question de plus.
+            # contradiction avec le profil. Une note, pas une question.
             "signale": _arr(_STR, 6),
+            # Ce que la reponse laisse flou et qu'une question de plus
+            # eclaircirait. Distinct de `signale` : une relance devient une
+            # question ouverte, une note reste une note.
+            "relances": _arr(_relance(reperes), MAX_RELANCES),
         },
-        ["ajouts", "signale"],
+        ["ajouts", "signale", "relances"],
     )
 
 
@@ -155,15 +181,14 @@ def schema_versement(cles_connues: tuple[str, ...] = (),
 VERSEMENT_SCHEMA = schema_versement()
 
 
-def verifier_versement(propose: dict, reponses: dict[str, str]) -> list[str]:
-    """Rend la liste des ajouts dont la citation ne se retrouve pas.
-
-    `reponses` associe un identifiant de question au texte repondu. Un ajout qui
-    cite une question inconnue est non etaye : il n'y a aucune source ou
-    verifier, donc il n'y en a pas.
+def _examiner(propose: dict, reponses: dict[str, str]) -> list[tuple[dict, dict | None]]:
+    """Chaque ajout, avec son refus s'il en a un. LA VERIFICATION VIT ICI, UNE
+    FOIS : `verifier_versement` rend les refus, `etayes` rend le reste, et les
+    deux lisent le meme examen — sinon un ajout pouvait etre refuse d'un cote
+    et garde de l'autre.
     """
-    non_etayes: list[str] = []
     sources = {cle: pour_comparer(texte) for cle, texte in reponses.items()}
+    examines: list[tuple[dict, dict | None]] = []
 
     for ajout in propose.get("ajouts") or []:
         if not isinstance(ajout, dict):
@@ -172,27 +197,42 @@ def verifier_versement(propose: dict, reponses: dict[str, str]) -> list[str]:
         valeur = str(ajout.get("valeur") or "")[:80]
         origine = str(ajout.get("question") or "")
 
+        def refus(motif: str) -> dict:
+            # `repere` est vide quand la reponse designee n'existe pas : il n'y
+            # a alors aucune question a rouvrir, et l'appelant doit le savoir.
+            return {"valeur": valeur, "motif": motif,
+                    "repere": origine if origine in sources else ""}
+
         if len(citation.strip()) < MIN_CITATION:
-            non_etayes.append(f"{valeur} — citation trop courte pour prouver quoi que ce soit")
+            examines.append((ajout, refus("citation trop courte pour prouver quoi que ce soit")))
             continue
         source = sources.get(origine)
         if source is None:
-            non_etayes.append(f"{valeur} — cite une réponse qui n’existe pas")
+            examines.append((ajout, refus("cite une réponse qui n’existe pas")))
             continue
         if pour_comparer(citation) not in source:
-            non_etayes.append(f"{valeur} — cette phrase n’est pas dans ta réponse")
-    return non_etayes
+            examines.append((ajout, refus("cette phrase n’est pas dans ta réponse")))
+            continue
+        examines.append((ajout, None))
+    return examines
+
+
+def verifier_versement(propose: dict, reponses: dict[str, str]) -> list[dict]:
+    """Rend les ajouts dont la citation ne se retrouve pas, STRUCTURES.
+
+    `reponses` associe un repere de question au texte repondu. Un ajout qui
+    cite une question inconnue est non etaye : il n'y a aucune source ou
+    verifier, donc il n'y en a pas.
+
+    Chaque refus porte `valeur` (ce que le modele a compris), `motif` (la
+    phrase montree) et `repere` (la reponse en cause, vide si elle n'existe
+    pas). Une chaine ne suffisait plus : pour que la personne puisse
+    CORRIGER, l'ecran doit savoir quelle carte rouvrir.
+    """
+    return [refus for _, refus in _examiner(propose, reponses) if refus is not None]
 
 
 def etayes(propose: dict, reponses: dict[str, str]) -> list[dict]:
     """Les ajouts qui ont passe la verification. Eux seuls peuvent etre ecrits."""
-    refuses = set(verifier_versement(propose, reponses))
-    gardes = []
-    for ajout in propose.get("ajouts") or []:
-        if not isinstance(ajout, dict) or ajout.get("bloc") not in BLOCS:
-            continue
-        valeur = str(ajout.get("valeur") or "")[:80]
-        if any(r.startswith(valeur + " —") for r in refuses):
-            continue
-        gardes.append(ajout)
-    return gardes
+    return [ajout for ajout, refus in _examiner(propose, reponses)
+            if refus is None and ajout.get("bloc") in BLOCS]

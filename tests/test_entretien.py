@@ -86,6 +86,29 @@ class LeSchemaNePermetPasD_Affirmer(unittest.TestCase):
         ajout = schema_versement()["properties"]["ajouts"]["items"]
         self.assertEqual(ajout["properties"]["cle"]["enum"], [""])
 
+    def test_une_relance_est_une_question_pas_une_affirmation(self):
+        """Le modele peut relancer sur une reponse floue, mais seulement DEMANDER :
+        la relance a la forme d'une question (texte, pourquoi, repere) et aucun
+        champ ou ecrire ce qu'il a compris. Distinct de `signale`, qui reste
+        une note."""
+        from cvgen.core.cv.entretien import MAX_RELANCES, schema_versement
+
+        schema = schema_versement((), ("1", "2"))
+        self.assertIn("relances", schema["required"])
+        relances = schema["properties"]["relances"]
+        self.assertEqual(relances["maxItems"], MAX_RELANCES)
+        relance = relances["items"]
+        self.assertEqual(set(relance["properties"]), {"texte", "pourquoi", "repere"})
+        self.assertEqual(set(relance["required"]), {"texte", "pourquoi", "repere"})
+        self.assertFalse(relance["additionalProperties"])
+        for interdit in ("reponse", "valeur", "citation", "bloc"):
+            self.assertNotIn(interdit, relance["properties"])
+        self.assertEqual(relance["properties"]["repere"]["enum"], ["1", "2"],
+                         "la relance designe la reponse qui l'a provoquee, par son repere")
+        # Le schema de versement entier n'offre toujours aucun champ hors
+        # ajouts cites, notes et questions.
+        self.assertEqual(set(schema["properties"]), {"ajouts", "signale", "relances"})
+
     def test_les_blocs_ecrivables_sont_une_liste_fermee(self):
         """Un modele ne doit pas pouvoir ecrire dans `cv_rules` ni
         `hard_exclusions` : ce sont eux qui decident du comportement du
@@ -118,7 +141,10 @@ class LaCitationEstVerifiee(unittest.TestCase):
         propose = self._ajout(citation="a divise par dix le temps de traitement")
         souci = verifier_versement(propose, self.REPONSES)
         self.assertEqual(len(souci), 1)
-        self.assertIn("pas dans ta réponse", souci[0])
+        self.assertIn("pas dans ta réponse", souci[0]["motif"])
+        # Le refus est STRUCTURE : l'ecran doit savoir quelle carte rouvrir.
+        self.assertEqual(souci[0]["repere"], "q1")
+        self.assertEqual(souci[0]["valeur"], "Pipeline de reporting")
         self.assertEqual(etayes(propose, self.REPONSES), [])
 
     def test_une_citation_prise_dans_UNE_AUTRE_reponse_est_refusee(self):
@@ -133,13 +159,14 @@ class LaCitationEstVerifiee(unittest.TestCase):
         code : une citation courte ne prouve rien."""
         propose = self._ajout(citation="Python")
         souci = verifier_versement(propose, self.REPONSES)
-        self.assertIn("trop courte", souci[0])
+        self.assertIn("trop courte", souci[0]["motif"])
         self.assertLess(len("Python"), MIN_CITATION)
 
     def test_une_question_inconnue_est_refusee(self):
         propose = self._ajout(question="q-inventee")
         souci = verifier_versement(propose, self.REPONSES)
-        self.assertIn("n’existe pas", souci[0])
+        self.assertIn("n’existe pas", souci[0]["motif"])
+        self.assertEqual(souci[0]["repere"], "", "aucune carte a rouvrir : la reponse n'existe pas")
 
     def test_la_ponctuation_et_les_accents_ne_font_pas_echouer(self):
         """Une reponse tapee dans un navigateur passe par le presse-papier, des

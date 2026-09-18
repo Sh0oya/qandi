@@ -323,6 +323,17 @@ def main() -> int:
         code, rendu = vu.json("/api/questions/suivantes", json_corps={}, delai=300)
         j.ok("le modele a pose des questions", code == 200 and rendu.get("questions"),
              f"{len(rendu.get('questions') or [])} question(s)")
+        # Un tour est un tour (006) : la reponse le numerote, et `fin` ne dit
+        # « assez de tours » que quand c'est le plafond qui a refuse.
+        # Sans 006, `tour` vaut 0 et le second tour est refuse : c'est le
+        # repli, pas un defaut du code — et c'est ici qu'il se lit.
+        j.ok("c'est le premier tour, et le plafond n'a pas parle",
+             rendu.get("tour") == 1 and not rendu.get("fin"),
+             f"tour={rendu.get('tour')!r} fin={rendu.get('fin')!r}"
+             + (" — tour 0 : la base n'a pas supabase/006_entretien.sql"
+                if not rendu.get("tour") else ""))
+        j.ok("chaque question dit pourquoi on la pose",
+             all(q.get("pourquoi") for q in (rendu.get("questions") or [])))
         for q in (rendu.get("questions") or [])[:3]:
             j.dire("· " + str(q.get("texte"))[:96])
             if q.get("pourquoi"):
@@ -339,8 +350,9 @@ def main() -> int:
              f"{len(ouvertes)} question(s)")
         code, page = vu.demander("/bienvenue", entetes={"Accept": "text/html"})
         dans_le_volet = _identifiants(page)
-        j.ok("et dans le volet Discussion du parcours",
-             bool(dans_le_volet) and 'data-agir="repondre"' in page,
+        j.ok("et dans le volet Discussion du parcours, avec leur pourquoi",
+             bool(dans_le_volet) and 'data-agir="repondre"' in page
+             and 'class="demande__pourquoi"' in page,
              f"{len(dans_le_volet)} question(s) sur /bienvenue")
 
         if ouvertes:
@@ -362,9 +374,19 @@ def main() -> int:
             j.etape("5. Le rangement — ce qui n'est pas prouve n'entre pas")
             code, verse = vu.json("/api/questions/verser", json_corps={}, delai=400)
             j.ok("rangement effectue", code == 200, str(code))
-            j.dire(f"{verse.get('ajoutes')} element(s) ont rejoint le profil")
+            # `ajoutes` est une liste : ce qui est entre, avec sa citation.
+            ajoutes = verse.get("ajoutes") or []
+            j.ok("le rangement dit CE qui est entre, avec la citation",
+                 isinstance(ajoutes, list) and all(a.get("citation") for a in ajoutes),
+                 f"{verse.get('combien')} element(s)")
+            for a in ajoutes[:3]:
+                j.dire(f"entre   : {a.get('ou')} — {str(a.get('valeur'))[:60]} "
+                       f"« {str(a.get('citation'))[:50]} »")
             for x in (verse.get("non_etayes") or [])[:3]:
-                j.dire("refuse  : " + str(x)[:96])
+                j.dire(f"refuse  : {str(x.get('valeur'))[:50]} — {x.get('motif')} "
+                       f"[repere {x.get('repere')!r}]")
+            for x in (verse.get("relances") or [])[:2]:
+                j.dire("relance : " + str(x.get("texte"))[:90])
             for x in (verse.get("signale") or [])[:2]:
                 j.dire("signale : " + str(x)[:96])
 

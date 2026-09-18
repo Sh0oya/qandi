@@ -191,28 +191,13 @@
          Ce qu’elle ne prouve pas n’entre pas.</p>
     </div>
     <div class="panneau__corps">
-      {% if groupes %}
-        {% include "_questions.html" with context %}
-      {% else %}
-        {#
-          Le socle `data-discussion` existe meme sans question : c'est lui que
-          le script accroche, et c'est la que le compte rendu de rangement
-          s'affiche. Sans lui, le bouton « Ranger » n'aurait nulle part ou
-          rendre son resultat.
-        #}
-        <div class="questions" data-discussion>
-          <p class="questions__mot" style="margin:0">
-            Tu as répondu à tout ce qui attendait. Le modèle peut relire ton
-            profil et voir ce qui manque encore&nbsp;; chaque CV rédigé en
-            soulèvera d’autres au passage.
-          </p>
-          <div class="attente" data-attente hidden>
-            <span class="attente__point"></span>
-            <span data-attente-mot>préparation…</span>
-          </div>
-          <div data-verse></div>
-        </div>
-      {% endif %}
+      {#
+        Le gabarit s'inclut meme sans question : c'est lui que le script
+        accroche, c'est la que le compte rendu de rangement s'affiche, et c'est
+        lui qui porte la carte libre. Sans socle, le bouton « Ranger » n'aurait
+        nulle part ou rendre son resultat.
+      #}
+      {% include "_questions.html" with context %}
 
       <div class="profil__actions">
         <button type="button" class="discret" data-agir="plus-de-questions">

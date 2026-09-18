@@ -633,6 +633,13 @@ def profil(request: Request, session: _comptes.Session = Depends(locataire)):
     """
     with dedans(session):
         propose = depot.fusionne()
+        # Les reponses qui attendent d'etre rangees sont RENDUES, pas seulement
+        # comptees : sans elles, une reponse refusee au rangement n'avait
+        # aucune existence a l'ecran hors du stockage de session — « Ranger
+        # 1 reponse » sans dire laquelle, et la carte rouverte par le script
+        # ne trouvait rien a remplacer.
+        a_verser = [q for q in parcours.questions_repondues(limite=40, genre=None)
+                    if not q.get("versee_le")]
         return page(request, "profil.html", session, onglet="profil",
                     fichier=" · ".join(propose.get("fichiers") or []),
                     lus=len(propose.get("fichiers") or []),
@@ -646,8 +653,8 @@ def profil(request: Request, session: _comptes.Session = Depends(locataire)):
                     cible=parcours.cible_actuelle(),
                     groupes=parcours.questions_par_genre(),
                     ouvertes=parcours.combien_ouvertes(),
-                    a_verser=[q for q in parcours.questions_repondues(limite=40, genre=None)
-                              if not q.get("versee_le")],
+                    a_verser=a_verser,
+                    repondues=a_verser,
                     illisible=propose.get("illisible") or [])
 
 
@@ -665,6 +672,10 @@ class Identite(BaseModel):
 
 class Reponse(BaseModel):
     id: str
+    texte: str = ""
+
+
+class Libre(BaseModel):
     texte: str = ""
 
 
@@ -696,6 +707,9 @@ def bienvenue(request: Request, session: _comptes.Session = Depends(locataire)):
             "groupes": parcours.groupes_pour_le_parcours(),
             "compact": True,
             "repondues": parcours.questions_repondues(limite=20),
+            # Le script n'appelle le modele tout seul que si ce nombre vaut
+            # zero : au-dessus, il y a deja de quoi lire ou repondre.
+            "questions_connues": parcours.combien_connues(),
             "cible": parcours.cible_actuelle(),
             "file": instant,
             # Les echecs du lot en cours, rendus par le gabarit : au retour
@@ -817,6 +831,19 @@ def questions_verser(session: _comptes.Session = Depends(locataire)):
         except Exception as exc:                             # noqa: BLE001
             premiere = str(exc).splitlines()[0] if str(exc) else type(exc).__name__
             raise HTTPException(status_code=503, detail=premiere) from exc
+
+
+@app.post("/api/questions/libre")
+def questions_libre(corps: Libre, session: _comptes.Session = Depends(locataire)):
+    """La carte libre : une question deja repondue, que `verser` range comme
+    les autres — meme citation, meme verification."""
+    with dedans(session):
+        try:
+            ident = parcours.ajouter_libre(corps.texte)
+        except parcours.BienvenueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        return {"id": ident, "texte": parcours.TEXTE_LIBRE,
+                "restantes": parcours.combien_ouvertes()}
 
 
 @app.post("/api/bienvenue/cible")

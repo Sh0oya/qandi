@@ -94,9 +94,13 @@
 
     if ((lignes || []).length) {
       var ul = document.createElement("ul");
-      lignes.slice(0, 8).forEach(function (x) {
+      // Une ligne est un texte, ou un element deja construit : le compte
+      // rendu du rangement met une citation sous chaque ajout, ce qu'une
+      // chaine ne porte pas.
+      lignes.slice(0, 12).forEach(function (x) {
         var li = document.createElement("li");
-        li.textContent = x;
+        if (x && typeof x === "object" && x.nodeType) li.appendChild(x);
+        else li.textContent = x;
         ul.appendChild(li);
       });
       corps.appendChild(ul);

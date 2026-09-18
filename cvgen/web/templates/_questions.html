@@ -6,9 +6,12 @@
   meme profil, et n'ont aucune raison de s'afficher differemment. En avoir deux
   copies, c'est en corriger une sur deux le jour ou le geste change.
 
-  Il attend deux variables :
-    `groupes`  [{genre, titre, mot, questions: [{id, texte, sujet}]}]
-    `compact`  vrai dans le parcours, ou l'espace est compte
+  Il attend :
+    `groupes`    [{genre, titre, mot, questions, sujets: [{titre, questions}]}]
+                 chaque question : {id, texte, sujet, pourquoi, exemple}
+    `repondues`  les reponses deja donnees, rendues en `.repondue` pour que la
+                 personne voie ce qu'elle a dit (facultatif)
+    `compact`    vrai dans le parcours, ou l'espace est compte
 #}
 <div class="questions" data-discussion>
   {% for groupe in groupes %}
@@ -20,27 +23,84 @@
         <p class="questions__mot">{{ groupe.mot }}</p>
       {% endif %}
 
-      {% for q in groupe.questions %}
-        <div class="demande" data-question="{{ q.id }}">
-          <p class="demande__texte">{{ q.texte }}</p>
-          {% if q.pourquoi %}<p class="demande__pourquoi">{{ q.pourquoi }}</p>{% endif %}
-          <textarea rows="3" aria-label="Ta réponse"></textarea>
-          <div class="demande__actions">
-            <button type="button" class="btn btn--plein" data-agir="repondre">Répondre</button>
+      {% for sujet in groupe.sujets %}
+        {#
+          LES QUESTIONS DISENT DE QUOI ELLES PARLENT. « Concilium — assistant
+          chef de projet » ou « Nee de l'offre Sillage — SE EMEA » au-dessus
+          des questions : une liste plate se lisait comme un formulaire.
+        #}
+        {% if sujet.titre %}<h4 class="questions__sujet">{{ sujet.titre }}</h4>{% endif %}
+        {% for q in sujet.questions %}
+          <div class="demande" data-question="{{ q.id }}">
+            {% if q.sujet and q.sujet.startswith('relance:') %}
+              <p class="demande__lien">Ta réponse en appelle une autre&nbsp;:</p>
+            {% endif %}
+            <p class="demande__texte">{{ q.texte }}</p>
             {#
-              « Je ne sais pas » ferme la question sans mentir. Sans ce geste,
-              une question sans reponse revient a chaque tour, et la seule facon
-              d'avancer serait d'inventer quelque chose — exactement ce que tout
-              le reste de l'outil s'emploie a empecher.
+              `pourquoi` dit ce que la reponse va changer ; `exemple` montre le
+              niveau de detail attendu, en placeholder pour ne pas se confondre
+              avec une reponse. Ni l'un ni l'autre n'entre dans le profil.
+              « Pour quelqu'un d'autre » : l'exemple est une phrase du modele
+              sur un cas invente, et elle ne doit jamais se lire comme un fait
+              sur soi — le serveur vide ceux qui nomment le cas de la personne.
             #}
-            <button type="button" class="discret" data-agir="passer">
-              Je ne sais pas
-            </button>
+            {% if q.pourquoi %}<p class="demande__pourquoi">{{ q.pourquoi }}</p>{% endif %}
+            <textarea rows="3" aria-label="Ta réponse"
+                      {% if q.exemple %}placeholder="Par exemple, pour quelqu’un d’autre : {{ q.exemple }}"{% endif %}></textarea>
+            <div class="demande__actions">
+              <button type="button" class="btn btn--plein" data-agir="repondre">Répondre</button>
+              {#
+                « Je ne sais pas » ferme la question sans mentir. Sans ce geste,
+                une question sans reponse revient a chaque tour, et la seule facon
+                d'avancer serait d'inventer quelque chose — exactement ce que tout
+                le reste de l'outil s'emploie a empecher.
+              #}
+              <button type="button" class="discret" data-agir="passer">
+                Je ne sais pas
+              </button>
+            </div>
           </div>
-        </div>
+        {% endfor %}
       {% endfor %}
     </section>
   {% endfor %}
+
+  {% if not groupes and not compact %}
+    <p class="questions__mot" style="margin:0">
+      Tu as répondu à tout ce qui attendait. Le modèle peut relire ton
+      profil et voir ce qui manque encore&nbsp;; chaque CV rédigé en
+      soulèvera d’autres au passage.
+    </p>
+  {% endif %}
+
+  {#
+    Ce qui a deja ete repondu et attend d'etre range : la personne voit ce
+    qu'elle a dit. Le script rouvre une de ces cartes quand un ajout en a ete
+    refuse, avec la reponse preremplie.
+  #}
+  {% for r in repondues or [] if r.reponse %}
+    <div class="repondue" data-question="{{ r.id }}">
+      <p class="repondue__q">{{ r.texte }}</p>
+      <p class="repondue__r">{{ r.reponse }}</p>
+    </div>
+  {% endfor %}
+
+  {#
+    LA CARTE LIBRE. « Il manque mon alternance chez X » n'avait aucun endroit
+    ou s'ecrire. Ce qu'on y met devient une ligne `question` deja repondue,
+    qui passe par le meme rangement, la meme citation, la meme verification :
+    seul le declencheur change.
+  #}
+  <div class="demande demande--libre" data-libre>
+    <p class="demande__texte">Quelque chose que ton CV ne dit pas et que tu veux ajouter&nbsp;?</p>
+    <p class="demande__pourquoi">Une expérience, un chiffre, une correction. Elle rejoindra ton
+       profil avec tes mots pour citation, comme une réponse.</p>
+    <textarea rows="3" aria-label="Ce que tu veux ajouter"
+              placeholder="Par exemple : alternance de deux ans chez Nexalis, 2021-2023, sur le reporting des ventes."></textarea>
+    <div class="demande__actions">
+      <button type="button" class="btn btn--contour" data-agir="libre">Ajouter à mes réponses</button>
+    </div>
+  </div>
 
   <div class="attente" data-attente hidden>
     <span class="attente__point"></span>

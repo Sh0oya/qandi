@@ -299,6 +299,34 @@
 .repondue__q { margin: 0; font-size: 13.5px; color: var(--encre-2); }
 .repondue__r { margin: 6px 0 0; font-size: 14.5px; line-height: 1.55; }
 
+/* L'intertitre d'un sujet : « Concilium — assistant chef de projet » au-dessus
+   des questions qui en parlent. Mono turquoise, comme une trajectoire. */
+.questions__sujet { margin: 0; font: 500 12.5px/1.4 var(--mono);
+                    letter-spacing: .02em; color: var(--turquoise-fonce); }
+/* Une relance : la question que la reponse a appelee. La phrase dit d'ou
+   elle vient avant de la poser. */
+.demande__lien { margin: 0 0 6px; font: 500 12.5px/1.4 var(--mono);
+                 color: var(--turquoise-fonce); }
+/* Un refus qu'on peut corriger, en terre au-dessus du champ : ce que le modele
+   a compris, et pourquoi ce n'est pas entre. */
+.demande__refus { margin: 10px 0 0; padding: 10px 12px; font-size: 13.5px;
+                  line-height: 1.55; background: var(--terre-pale);
+                  border-radius: var(--r-carte); }
+/* La carte libre n'attend rien du modele : elle est a la personne. Teinte
+   neutre, pas celle de ce qui attend. */
+.demande--libre { background: var(--creux); }
+.demande--libre .demande__texte { font: 500 var(--t-md)/1.5 var(--sans); }
+
+/* La citation sous un element lu ou range : la meme forme dans la relecture
+   du parcours et dans le compte rendu du rangement, sur les deux pages.
+   `overflow-wrap: anywhere` : une citation vient telle quelle du document ou
+   de la reponse, et certains PDF rendent des suites sans espace. */
+.lu__cite { display: block; margin-top: 7px; padding-left: 12px;
+            border-left: 2px solid var(--avocat-mi); overflow-wrap: anywhere;
+            font: italic 13px/1.5 var(--serif); color: var(--encre-2); }
+.avis__corps .lu__quoi { font-size: 13.5px; }
+.avis__corps li + li { margin-top: 8px; }
+
 /* Un bouton qui n'insiste pas : sauter une etape, passer une question. Il agit,
    donc il reste un bouton — mais il ne dispute pas l'attention a l'action
    principale, qui est a cote. 44 px RENDUS comme tout controle : il faisait

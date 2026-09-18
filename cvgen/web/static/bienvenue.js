@@ -294,9 +294,21 @@
     if (quoi === "sauter-discussion") return aller("cible");
     if (quoi === "finir-discussion") {
       if (!discussion) return aller("cible");
+      // Rien de neuf depuis le dernier rangement (une reponse refusee, pas
+      // corrigee) : « continuer » continue, sans rappeler le modele sur la
+      // meme reponse. La reponse reste a ranger, et Profil la montre.
+      if (discussion.rienDeNeuf()) return aller("cible");
       b.disabled = true;
       return discussion.verser(b)
-        .then(function () { return aller("cible"); })
+        .then(function (d) {
+          // Un refus a corriger ou une relance : on reste sur ce volet, et
+          // on recharge pour que les nouvelles cartes viennent du serveur
+          // (le compte rendu, lui, survit dans sessionStorage). Sinon la
+          // carte rouverte et la question relancee seraient sous un volet
+          // qu'on vient de quitter.
+          if (discussion.aReprendre(d)) { location.reload(); return; }
+          return aller("cible");
+        })
         .catch(function () { b.disabled = false; });
     }
     if (quoi === "cible") return poserCible(b);
@@ -305,11 +317,13 @@
     if (quoi === "sauter-cible") return aller("fini");
   });
 
-  /* Si on arrive sur l'etape discussion sans aucune question ouverte, on en
-     demande tout de suite : un ecran vide qui attend un clic ne dit pas qu'il
-     attend un clic. */
+  /* Si on arrive sur l'etape discussion sans AUCUNE question connue — ni
+     ouverte, ni repondue, ni passee : c'est le serveur qui le dit — on en
+     demande tout de suite : un ecran vide qui attend un clic ne dit pas
+     qu'il attend un clic. Une fois par chargement, et jamais quand il y a
+     deja de quoi lire : chaque appel non demande etait un appel paye. */
   if (racine.dataset.etape === "discussion" && discussion &&
-      !discussion.restantes() && !racine.querySelector(".repondue")) {
+      racine.dataset.questionsConnues === "0") {
     discussion.demander(null);
   }
 })();
