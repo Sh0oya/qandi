@@ -451,7 +451,7 @@ class Suppression(Socle):
         r = nu.get("/entrer?parti=1")
         self.assertEqual(r.status_code, 200)
         self.assertIn("supprimé", r.text)
-        self.assertNotIn('class="porte__refus"', r.text)
+        self.assertNotIn('class="seuil-page__refus"', r.text)
         self.assertNotIn("attendent", r.text)
         # Et sans le parametre, le mot d'accueil habituel.
         r = nu.get("/entrer")

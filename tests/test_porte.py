@@ -119,8 +119,8 @@ class MotDePasseOublie(SocleDeLaPorte):
         self.assertEqual(connu.status_code, inconnu.status_code)
         self.assertEqual(connu.text, inconnu.text, "le corps est identique a l'octet pres")
         self.assertIn(self.web.ATTENTE_OUBLI, connu.text)
-        self.assertIn('class="porte__attente"', connu.text)
-        self.assertNotIn('class="porte__refus"', connu.text)
+        self.assertIn('class="seuil-page__attente"', connu.text)
+        self.assertNotIn('class="seuil-page__refus"', connu.text)
         # Et pourtant, seul le compte connu a recu quelque chose.
         self.assertEqual(self.comptes.reinitialisations, ["alice@exemple.test"])
 
@@ -207,7 +207,7 @@ class ConfirmationParCourriel(SocleDeLaPorte):
         r = self._creer("neuf@exemple.test")
         self.assertEqual(r.status_code, 200, "un succes, pas un refus")
         self.assertIn("bandeau--moutarde", r.text)
-        self.assertNotIn('class="porte__refus"', r.text)
+        self.assertNotIn('class="seuil-page__refus"', r.text)
         self.assertIn("neuf@exemple.test", r.text, "l'adresse est rappelee")
         self.assertIn("Renvoyer le courriel", r.text)
         self.assertIn('action="/confirmer/renvoyer"', r.text)
@@ -232,7 +232,7 @@ class ConfirmationParCourriel(SocleDeLaPorte):
         self.comptes.confirmation = False
         r = self._creer("alice@exemple.test")
         self.assertEqual(r.status_code, 200)
-        self.assertNotIn('class="porte__refus"', r.text)
+        self.assertNotIn('class="seuil-page__refus"', r.text)
         self.assertNotIn("existe", r.text.lower())
         self.assertIn("Si cette adresse n’a pas encore de compte", r.text)
         self.assertNotIn(self.web.COOKIE, r.cookies)
@@ -316,8 +316,8 @@ class SessionExpiree(SocleDeLaPorte):
         r = self._page("/entrer?raison=expiree")
         self.assertEqual(r.status_code, 200)
         self.assertIn(self.web.SESSION_EXPIREE, r.text)
-        self.assertIn('class="porte__attente"', r.text)
-        self.assertNotIn('class="porte__refus"', r.text)
+        self.assertIn('class="seuil-page__attente"', r.text)
+        self.assertNotIn('class="seuil-page__refus"', r.text)
         # Un lien retape : la page, sans le mot, pas un 422.
         r = self._page("/entrer?raison=x")
         self.assertEqual(r.status_code, 200)

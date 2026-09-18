@@ -365,6 +365,34 @@ class Ecrans(Socle):
         self.assertNotIn("Google Fonts", page)
         self.assertIn("servies par Qandi", page)
 
+    def test_les_portes_de_trouver_n_ont_pas_la_hauteur_de_la_fenetre(self):
+        """La coquille pleine page de l'entree s'appelait `.porte` — comme les
+        trois portes de Trouver. Le jour ou elle est montee dans la feuille
+        commune, chaque porte a pris `min-height: 100vh` : trois colonnes de la
+        hauteur de l'ecran, un bouton cloue au pied, un mur de vide au milieu.
+        Rien ne tombait. Un nom pour chaque chose, et un test qui le tient."""
+        feuille = STATIC.joinpath("mise-en-page.css").read_text(encoding="utf-8")
+        regles = re.findall(r"^\.porte\s*\{[^}]*\}", feuille, re.M)
+        self.assertEqual(regles, [], "la feuille commune ne doit poser aucune regle sur `.porte` nu")
+        self.assertIn(".seuil-page {", feuille)
+        for nom in ("entrer", "porte", "chantier"):
+            gabarit = GABARITS.joinpath(f"{nom}.html").read_text(encoding="utf-8")
+            self.assertIn('class="seuil-page"', gabarit, nom)
+            self.assertNotRegex(gabarit, r'class="porte[" ]', nom)
+        # Et l'ecran Trouver se borne comme l'accueil : pas de colonnes d'un metre.
+        trouver = GABARITS.joinpath("trouver.html").read_text(encoding="utf-8")
+        self.assertIn(".trouver { max-width: 1320px", trouver)
+        self.assertIn("align-items: start", trouver.split(".portes {", 1)[1][:200])
+
+    def test_rediger_est_le_geste_visible_de_trouver(self):
+        """Le seul bouton qui redige un CV depuis un texte colle etait en contour,
+        noye dans une porte en terre — la teinte du refus, pour le geste
+        principal du produit. « Rien pour generer le CV ?? »"""
+        page = self.client.get("/trouver").text
+        self.assertRegex(page, r'class="btn btn--plein" data-coller>\s*Rédiger le CV')
+        self.assertIn("Coller une offre et rédiger", page)
+        self.assertNotIn("porte--linkedin { background: var(--terre-pale)", page)
+
 
 if __name__ == "__main__":
     unittest.main()

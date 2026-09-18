@@ -480,17 +480,23 @@
    pied — c'est la coquille applicative (onglets, compteur, adresse) qui n'a
    pas lieu d'etre quand il n'y a encore personne. Elle vivait dans le <style>
    de entrer.html ; des qu'une seconde page l'a voulue, elle est ici. */
-.porte { min-height: 100vh; display: grid; grid-template-rows: auto 1fr auto;
-         background: var(--papier); }
-.porte__entete { height: 70px; display: flex; align-items: center;
+/* LA COQUILLE PLEINE PAGE DES ECRANS SANS SESSION (entree, page publique,
+   pages de texte). Elle s'appelait `.porte` : c'est aussi le nom des trois
+   portes de l'ecran Trouver, et le jour ou cette regle est montee dans la
+   feuille commune, chaque porte de Trouver a pris la hauteur de la fenetre —
+   trois colonnes de 1 100 px avec leur bouton cloue au pied. Un nom pour
+   chaque chose. */
+.seuil-page { min-height: 100vh; display: grid; grid-template-rows: auto 1fr auto;
+              background: var(--papier); }
+.seuil-page__entete { height: 70px; display: flex; align-items: center;
                  justify-content: space-between; padding: 0 36px; }
 /* 40 px en bas et non 80 : la carte de connexion plus sa note font 712 px de
    haut, ce qui tient dans une fenetre de 720 sans faire defiler. Un ecran de
    connexion qui defile fait chercher un bouton qui est deja la. */
-.porte__corps { display: grid; place-items: center; padding: 8px 24px 40px; }
+.seuil-page__corps { display: grid; place-items: center; padding: 8px 24px 40px; }
 @media (max-width: 560px) {
-  .porte__entete { padding: 0 20px; }
-  .porte__corps { padding: 4px 20px 40px; }
+  .seuil-page__entete { padding: 0 20px; }
+  .seuil-page__corps { padding: 4px 20px 40px; }
 }
 
 /* ================================= le pied =============================== */

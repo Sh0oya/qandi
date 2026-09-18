@@ -21,6 +21,10 @@
      de L'atelier : aucune couleur en dur, aucun rayon rond sur une carte ou un
      panneau, aucun trait de separation. */
 
+  /* LA MEME LARGEUR QUE L'ACCUEIL. Sans borne, l'ecran s'etalait sur toute la
+     fenetre : sur 2 000 px, trois colonnes d'un metre de large et un vide au
+     milieu. Un ecran de travail se lit a 1 320 px, quel que soit l'ecran. */
+  .trouver { max-width: 1320px; margin: 0 auto; }
   .chapeau {
     display: flex; align-items: flex-start; justify-content: space-between;
     gap: 40px; padding: 30px 36px 10px; flex-wrap: wrap;
@@ -42,7 +46,11 @@
                                 min-height: 26px; padding: 3px 11px; line-height: 1.3; }
 
   /* --- les trois portes : chacune EST sa teinte, fond compris --- */
-  .portes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; padding: 20px 36px 8px; }
+  /* `align-items: start` : une porte a sa hauteur, pas celle de la plus haute.
+     La porte LinkedIn porte une zone de texte ; les deux autres prenaient sa
+     hauteur, avec leur bouton cloue au pied et un vide entre les deux. */
+  .portes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px;
+            padding: 20px 36px 8px; align-items: start; }
   .porte {
     display: flex; flex-direction: column; gap: 13px;
     padding: 24px 26px 26px; border-radius: var(--r-panneau);
@@ -50,7 +58,9 @@
   .porte:nth-child(even) { border-radius: var(--r-panneau-b); }
   .porte--veille   { background: var(--avocat-pale); }
   .porte--lien     { background: var(--carte); box-shadow: var(--ombre); }
-  .porte--linkedin { background: var(--terre-pale); }
+  /* Terre veut dire refus. Coller une offre n'en est pas un — c'est LinkedIn
+     qui refuse, et le texte le dit. La porte est neutre, comme le champ. */
+  .porte--linkedin { background: var(--creux); }
   .porte h2 { font-size: var(--t-lg); }
   .porte p { margin: 0; font-size: 14px; line-height: 1.62; color: var(--encre-2); }
   .porte p b { font-weight: 500; color: var(--encre); }
@@ -62,7 +72,7 @@
   /* La zone de collage reprend le contour tremble des controles : c'est un
      champ, pas une surface. */
   .zone {
-    display: block; width: 100%; min-height: 92px; resize: vertical;
+    display: block; width: 100%; min-height: 132px; resize: vertical;
     padding: 12px 15px; background: var(--creux); color: var(--encre);
     border: 1.5px solid var(--bord); border-radius: var(--r-controle);
     font: 400 14.5px/1.55 var(--sans);
@@ -135,6 +145,7 @@
 
 {% set en_reserve = offres | length %}
 
+<div class="trouver">
 <div class="chapeau">
   <div>
     <h1>
@@ -213,18 +224,17 @@
   {# Un refus qui ne propose pas son alternative est une impasse. Celui-ci est
      un principe du produit, pas une limite technique qu'on cacherait. #}
   <section class="porte porte--linkedin" aria-labelledby="porte-linkedin">
-    <h2 id="porte-linkedin">LinkedIn&nbsp;: coller le texte</h2>
-    <p>Les conditions d’utilisation de LinkedIn interdisent la lecture automatisée de
-       ses pages, <b>y compris par une extension de navigateur</b>. Qandi ne les lit donc
-       pas. L’alternative&nbsp;: ouvre l’offre sur LinkedIn, sélectionne toute la page
-       (<b>Ctrl+A</b>), copie (<b>Ctrl+C</b>), colle ici — lien compris, pour la traçabilité.
-       <b>Le CV produit est identique</b>&nbsp;: c’est le même texte qui arrive au même
-       endroit.</p>
+    <h2 id="porte-linkedin">Coller une offre et rédiger</h2>
+    <p><b>Le chemin le plus court vers un CV</b>&nbsp;: colle le texte d’une offre, d’où
+       qu’elle vienne, et la rédaction part tout de suite. C’est aussi le seul chemin
+       pour LinkedIn, dont les conditions interdisent la lecture automatisée des pages,
+       <b>y compris par une extension</b>&nbsp;: ouvre l’offre, sélectionne toute la page
+       (<b>Ctrl+A</b>), copie (<b>Ctrl+C</b>), colle ici — lien compris, pour la traçabilité.</p>
     <label class="porte__libelle" for="texte-offre">Texte de l’offre</label>
     <textarea class="zone" id="texte-offre"
               placeholder="Colle ici l’intitulé, l’entreprise, les missions, le profil recherché…"></textarea>
     <div class="porte__ligne">
-      <button type="button" class="btn btn--contour" data-coller>Générer le CV</button>
+      <button type="button" class="btn btn--plein" data-coller>Rédiger le CV</button>
     </div>
     <p class="porte__attente">Compte six minutes.</p>
   </section>
@@ -437,6 +447,7 @@
     </section>
   </div>
 {% endif %}
+</div>
 
 {% endblock %}
 
