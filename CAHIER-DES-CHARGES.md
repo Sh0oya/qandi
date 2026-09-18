@@ -270,9 +270,8 @@ qu'il peut citer.
 
 ## 10. Ce qui bloque la mise en production
 
-Ce ne sont pas des finitions.
-
-Il ne reste que des réglages, pas du code :
+Plus rien dans le code. Il reste des réglages et du contenu, que seul l'auteur
+peut fournir :
 
 1. **`QANDI_HTTPS=1`** derrière HTTPS — le cookie part alors en `secure`. Pas
    avant : en local le serveur est en clair, et un cookie `secure` n'y serait
@@ -280,8 +279,15 @@ Il ne reste que des réglages, pas du code :
 2. **`CVGEN_MAIL=0`**, ou un SMTP propre — le CV part au courriel du locataire.
 3. **`OBSIDIAN_VAULT` vide** — une note avec le CV en clair irait dans le vault
    de l'exploitant.
-4. **`004_sessions.sql` puis `005_quota.sql`** appliquées dans l'éditeur SQL,
-   vérifiées par `verifier_isolation.py` et `verifier_application.py`.
+4. **Les six migrations** sont appliquées et vérifiées (`verifier_isolation.py`,
+   `verifier_application.py`, `verifier_sessions.py`, `verifier_parcours.py`).
+5. **Le tableau de bord Supabase** : « Site URL » = `QANDI_URL`, les Redirect
+   URLs (`/confirme`, `/reinitialiser`), les trois gabarits de courriel avec
+   `token_hash` (le lien par défaut met le jeton en fragment, invisible du
+   serveur), et un SMTP branché — la confirmation par courriel est active.
+6. **`QANDI_URL` et `QANDI_CONTACT`** dans `.env` ; `doctor` les vérifie.
+7. **Les crochets en terre des pages légales** : éditeur, hébergeur, région du
+   projet Supabase, contact, et le prix quand l'abonnement existera.
 
 Levé : la clé unique et globale (Supabase Auth, RLS, trois couches d'isolement
 testées par mutation) ; `GET /fichier` sans propriété ; la course sur le magasin
@@ -290,13 +296,17 @@ service, relue à chaque requête, rotation du refresh token réservée) ; le qu
 (402 avant la file, refus dans `generate()` avant le premier appel modèle,
 compte en une transaction après le CV produit) ; la suppression de compte
 (bucket sous RLS, cascades, disque, sessions, cookie — et l'autre locataire
-intact).
+intact) ; le parcours d'accueil qui n'allait pas au bout ; la discussion qui
+n'était qu'un compteur ; la page publique, le mot de passe oublié, la
+confirmation par courriel, la session expirée, « Mon compte », les pages
+légales, le 404 ; les écrans qui parlaient au développeur ; les polices tirées
+de Google à chaque page.
 
 ---
 
 ## 11. Ce qui est vérifié
 
-**358 tests Python, 24 tests Node.** Les plus importants ne testent pas des
+**500 tests Python, 24 tests Node.** Les plus importants ne testent pas des
 fonctions, ils tiennent des promesses :
 
 - sur un domaine bloqué, **aucune injection n'est émise** — vérifié en comptant
