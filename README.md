@@ -1,5 +1,15 @@
 # Qandi
 
+> **In English.** Qandi turns a job posting into a CV and cover letter tailored to it,
+> scores the match, and tracks the application until it gets an answer. Its core rule is
+> enforced in code, not in the prompt: it never fabricates anything about the candidate.
+> Unsupported claims go to `missing_info`, missing skills go to `missing_requirements`
+> instead of the CV, scores are summed in Python, and quotes from uploaded CVs are checked
+> against the source file. Python 3.12, Supabase (forced RLS, multi-tenant), Claude via
+> the API or the headless `claude` CLI, deterministic ATS-safe PDF rendering, a Chrome
+> extension. 497 Python tests + 24 Node tests. The docs below are in French.
+> Licensed under AGPL-3.0.
+
 Qandi transforme une offre d'emploi en **un CV et une lettre adaptés à cette offre**,
 note l'offre sur deux axes, et suit la candidature jusqu'à sa réponse.
 
